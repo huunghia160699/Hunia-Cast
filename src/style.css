@@ -217,8 +217,12 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 .transport-spacer { width: 25px; }
 .playback-stack .soundboard { border: 0; background: none; padding: 0; }
 .playback-stack .soundboard .panel-head { min-height: 30px; }
-.playback-stack .sound-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 40px; min-height: 84px; gap: 4px; }
-.playback-stack .sound-pad { height: 100%; }
+/* Content-sized tags: reserve two compact rows without stretching the first. */
+.playback-stack .sound-grid { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: flex-start; min-height: 56px; gap: 4px; }
+.playback-stack .sound-pad { flex: 0 0 auto; width: max-content; max-width: 100%; height: 26px; }
+.playback-stack .sound-main { gap: 4px; padding: 0 3px 0 6px; }
+.playback-stack .sound-label { flex: 0 1 auto; max-width: 160px; }
+.playback-stack .pad-menu { width: 20px; height: 22px; margin-right: 1px; }
 @media(max-width:960px) {
   .media-transport { grid-template-columns: 55px 26px 23px 62px minmax(30px,1fr) 23px 14px 49px 29px; gap: 3px; }
   .projection-toolbar { gap: 4px; }
