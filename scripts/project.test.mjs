@@ -21,3 +21,14 @@ test('no legacy updater or UI product IDs', () => {
   assert.ok(source.includes('hunia-cast/alpha/latest.json'));
   assert.doesNotMatch(source,/ONEISLAND_|seelen-ui|hunia\/latest/);
 });
+
+test('desktop dev starts Vite without recursion and ignores Rust build output', () => {
+  const pkg = json('package.json'), tauri = json('src-tauri/tauri.conf.json');
+  assert.equal(pkg.scripts.dev, 'tauri dev');
+  assert.equal(pkg.scripts['dev:desktop'], 'tauri dev');
+  assert.equal(pkg.scripts['dev:ui'], 'vite');
+  assert.equal(tauri.build.beforeDevCommand, 'npm run dev:ui');
+  const config = readFileSync(new URL('../vite.config.ts', import.meta.url), 'utf8');
+  assert.ok(config.includes("'**/src-tauri/**'"));
+  assert.ok(config.includes("'**/target/**'"));
+});

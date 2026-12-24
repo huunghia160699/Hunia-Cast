@@ -4,14 +4,15 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "tauri dev",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/*.test.mjs",
     "tauri": "tauri",
     "dev:desktop": "tauri dev",
     "build:installer": "tauri build --bundles nsis --target x86_64-pc-windows-msvc",
-    "publish:update": "node scripts/publish-update.mjs"
+    "publish:update": "node scripts/publish-update.mjs",
+    "dev:ui": "vite"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.0.0",

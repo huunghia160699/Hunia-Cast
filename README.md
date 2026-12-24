@@ -22,10 +22,10 @@ Install Git, Node 22+, stable Rust (MSVC), Visual Studio Build Tools with Deskto
 git clone -b develop https://github.com/huunghia160699/Hunia-Cast.git
 cd Hunia-Cast
 npm ci
-npm run dev:desktop
+npm run dev
 ```
 
-Frontend preview only: `npm run dev`. No fabricated devices in browser mode.
+Frontend preview only: `npm run dev:ui`. `npm run dev:desktop` remains an alias for desktop development. No fabricated devices in browser mode.
 Checks: `npm test`, `npm run build`, `cargo check --locked --manifest-path src-tauri/Cargo.toml --all-targets`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`.
 
 Installer: `npm run build:installer` or GitHub Actions **Build Installer**. No signed or tested installer is implied by source availability. See [release setup](docs/RELEASE.md) and [validation checklist](docs/TESTING.md).
