@@ -13,6 +13,7 @@ pub struct Frame {
     data_url: Option<String>,
     fit: String,
     volume: Option<f64>,
+    slide: Option<u32>,
 }
 impl Frame {
     fn validate(&self) -> Result<(), String> {
@@ -20,6 +21,7 @@ impl Frame {
         if !matches!(self.fit.as_str(), "contain" | "cover") { return Err("Invalid fit mode".into()); }
         match self.kind.as_str() {
             "test" | "black" if self.data_url.is_none() => Ok(()),
+            "ppt" if self.slide.unwrap_or(0) > 0 && self.data_url.as_deref().is_some_and(crate::video::valid_id) => Ok(()),
             "video" | "window" if self.data_url.as_deref().is_some_and(crate::video::valid_id) => Ok(()),
             "image" => {
                 let u = self.data_url.as_deref().ok_or("Missing image")?;
@@ -69,6 +71,7 @@ fn clear(app: &AppHandle) {
         state.display = None; state.frame = None; state.presented = None; state.ready = false; state.error = None; state.video = None;
         Some(state.revision)
     } else { None };
+    crate::powerpoint::stop(app, None);
     if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
     if let Some(revision) = revision { let _ = app.emit_to(LABEL, "projection-cleared", revision); }
 }
@@ -99,16 +102,22 @@ fn wait_until(mut check: impl FnMut() -> Result<(), String>) -> Result<(), Strin
     }
     Err(last_error)
 }
+pub fn is_current(app: &AppHandle, revision: u64) -> bool {
+    lock(app).lock().is_ok_and(|p| p.revision == revision && p.display.is_some())
+}
 fn fail_output(app: &AppHandle, revision: u64, message: String) {
-    let state = lock(app);
-    if let Ok(mut p) = state.lock() {
+    let next = {
+        let state = lock(app);
+        let Ok(mut p) = state.lock() else { return; };
         if p.revision != revision { return; }
-        if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
         p.revision = p.revision.wrapping_add(1);
         p.display = None; p.frame = None; p.presented = None; p.ready = false; p.error = Some(message); p.video = None;
-        let _ = app.emit_to(LABEL, "projection-cleared", p.revision);
-        crate::dev_sync::release_projection();
+        p.revision
     };
+    crate::powerpoint::stop(app, None);
+    if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
+    let _ = app.emit_to(LABEL, "projection-cleared", next);
+    crate::dev_sync::release_projection();
 }
 
 #[tauri::command]
@@ -116,6 +125,9 @@ pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id:
     require(&window, "main")?;
     if !cfg!(windows) { return Err("Pilot projection requires Windows.".into()); }
     frame.validate()?;
+    if frame.kind == "ppt" {
+        crate::powerpoint::validate(&app, frame.data_url.as_deref().ok_or("Missing PowerPoint")?)?;
+    }
     if frame.kind == "window" {
         crate::capture::validate(&app, frame.data_url.as_deref().ok_or("Missing capture")?)?;
     }
@@ -222,17 +234,39 @@ pub async fn projection_ready(app: AppHandle, window: WebviewWindow, revision: u
     if let Err(e) = wait_until(|| output_on_target(&app, &window, &id)) {
         fail_output(&app, revision, e.clone()); return Err(e);
     }
-    {
+    let (frame, old_ppt) = {
         let state = lock(&app);
         let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
-        // Stop or a newer frame may have arrived while fullscreen was settling.
         if p.revision != revision || p.display.as_deref() != Some(id.as_str()) { return Ok(()); }
         if p.frame.is_none() { return Ok(()); }
+        // The Tauri output is already painted (black for PPT) before the
+        // native slideshow is allowed to appear above it.
         if !p.ready { window.show().map_err(|e| e.to_string())?; }
-        if let Some(frame) = p.frame.take() {
-            p.video = if frame.kind == "video" { Some(VideoPlayback { revision, paused: true, volume: frame.volume.unwrap_or(1.0), ..VideoPlayback::default() }) } else { None };
-            p.presented = Some(OutputFrame { revision, frame });
-            p.ready = true;
+        let frame = p.frame.take().unwrap();
+        let old_ppt = p.presented.as_ref().filter(|f| f.frame.kind == "ppt").map(|f| f.revision);
+        p.video = if frame.kind == "video" { Some(VideoPlayback { revision, paused: true, volume: frame.volume.unwrap_or(1.0), ..VideoPlayback::default() }) } else { None };
+        p.presented = Some(OutputFrame { revision, frame: frame.clone() });
+        p.ready = true;
+        (frame, old_ppt)
+    };
+    if old_ppt.is_some() || frame.kind == "ppt" {
+        let handle = app.clone();
+        let output_id = id.clone();
+        let result = tauri::async_runtime::spawn_blocking(move || {
+            if let Some(old) = old_ppt { crate::powerpoint::stop(&handle, Some(old)); }
+            if frame.kind != "ppt" || !is_current(&handle, revision) { return Ok(()); }
+            let (pos, size) = monitor_bounds(&handle, &output_id)?;
+            crate::powerpoint::start(&handle, frame.data_url.as_deref().ok_or("Missing PowerPoint")?, revision, frame.slide.unwrap_or(1), pos, size)?;
+            if !is_current(&handle, revision) { crate::powerpoint::stop(&handle, Some(revision)); }
+            Ok::<(), String>(())
+        }).await.map_err(|e| e.to_string())?;
+        if let Err(error) = result {
+            let state = lock(&app);
+            let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
+            if p.revision == revision {
+                p.error = Some(error);
+                if let Some(f) = p.presented.as_mut() { f.frame.kind = "black".into(); f.frame.data_url = None; }
+            }
         }
     }
     Ok(())
@@ -267,6 +301,20 @@ pub fn projection_status(app: AppHandle, window: WebviewWindow) -> Result<Status
         let message = "Màn hình đầu ra đã thay đổi hoặc mất kết nối. Đã dừng trình chiếu.";
         fail_output(&app, revision, message.into());
         return Ok(Status { error: Some(message.into()), ..Status::default() });
+    }
+    if kind.as_deref() == Some("ppt") {
+        if let Ok((pos,size)) = monitor_bounds(&app,&id) {
+            if !crate::powerpoint::check_target(&app,pos,size) {
+                crate::powerpoint::stop(&app,None);
+                let state = lock(&app);
+                if let Ok(mut p) = state.lock() {
+                    if p.revision == revision {
+                        if let Some(f) = p.presented.as_mut() { f.frame.kind = "black".into(); f.frame.data_url = None; }
+                    }
+                };
+                return Ok(Status { active: true, ready, display_id: Some(id), kind: Some("black".into()), error: Some("PowerPoint đã rời màn hình phụ; đã ẩn trình chiếu.".into()), ..Status::default() });
+            }
+        }
     }
     Ok(Status { active: true, ready, display_id: Some(id), kind, error, video, video_url })
 }
@@ -332,13 +380,13 @@ mod tests {
 
     #[test]
     fn validates_local_images_video_tokens_and_test_frames() {
-        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None };
+        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None, slide: None };
         assert!(valid.validate().is_ok());
         let remote = Frame { data_url: Some("https://example.com/a.png".into()), ..valid.clone() };
         assert!(remote.validate().is_err());
         let svg = Frame { data_url: Some("data:image/svg+xml;base64,AAAA".into()), ..valid.clone() };
         assert!(svg.validate().is_err());
-        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None };
+        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None, slide: None };
         assert!(test.validate().is_ok());
         assert!(Frame { kind:"video".into(), ..test.clone() }.validate().is_err());
         assert!(Frame { kind:"video".into(), data_url: Some("f467b0d2-5b97-4d06-a099-27221b17ee12".into()), ..test }.validate().is_ok());

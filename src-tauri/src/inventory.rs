@@ -74,6 +74,8 @@ pub async fn window_icon(id: String, pid: u32) -> Result<Option<String>, String>
 pub fn is_listed_window(hwnd: usize, pid: u32) -> bool {
     platform::is_listed_window(hwnd, pid)
 }
+#[cfg(windows)]
+pub fn is_powerpoint_process(pid: u32) -> bool { platform::is_powerpoint_process(pid) }
 
 #[cfg(not(windows))]
 mod platform {
@@ -119,6 +121,11 @@ mod platform {
             CloseHandle(handle);
             (ok != 0).then(|| String::from_utf16_lossy(&buffer[..len as usize]))
         }
+    }
+
+    pub fn is_powerpoint_process(pid: u32) -> bool {
+        process_path(pid).and_then(|path| Path::new(&path).file_name().map(|s| s.to_string_lossy().into_owned()))
+            .is_some_and(|s| s.eq_ignore_ascii_case("POWERPNT.EXE"))
     }
 
     fn get_pid(hwnd: HWND) -> u32 {

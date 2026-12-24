@@ -3,9 +3,12 @@ export interface Display { id: string; name: string; x: number; y: number; width
 export interface AppWindow { id: string; title: string; appName: string; pid: number; minimized: boolean }
 export interface Preferences { showMinimized: boolean; refreshSeconds: number }
 export interface UpdateConfiguration { configured: boolean; development: boolean; channel: string; version: string }
-export type ProjectionFrame = { kind: 'image' | 'video' | 'window' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number };
+export type ProjectionFrame = { kind: 'image' | 'video' | 'window' | 'ppt' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number; slide?: number };
 export interface VideoSource { id: string; name: string; url: string }
-export interface DroppedSource { id: string; name: string; url: string; kind: 'image' | 'video' }
+export interface DroppedSource { id: string; name: string; url: string; kind: 'image' | 'video' | 'ppt' }
+export interface PptInfo { count: number }
+export interface PptSlide { url: string; note: string }
+export interface PptStatus { active: boolean; id: string; index: number }
 export interface VideoPlayback { revision: number; time: number; duration: number; paused: boolean; volume: number; ended: boolean; error?: string | null }
 export interface VideoControl { revision: number; action: 'play' | 'pause' | 'seek' | 'volume'; value?: number | null }
 export interface ProjectionStatus { active: boolean; ready: boolean; displayId: string | null; kind: ProjectionFrame['kind'] | null; error?: string | null; video?: VideoPlayback | null; videoUrl?: string | null }
@@ -14,6 +17,11 @@ export interface UpdateInfo { available: boolean; version: string | null; notes:
 export const defaults: Preferences = { showMinimized: true, refreshSeconds: 5 };
 export const desktop = isTauri();
 export const native = {
+  pptPick: (id: string) => invoke<VideoSource | null>('ppt_pick', { id }),
+  pptInfo: (id: string) => invoke<PptInfo>('ppt_info', { id }),
+  pptSlide: (id: string, index: number, thumbnail = false) => invoke<PptSlide>('ppt_slide', { id, index, thumbnail }),
+  pptStatus: () => invoke<PptStatus>('ppt_status'),
+  pptNavigate: (id: string, action: 'next' | 'previous' | 'goto', index?: number) => invoke<PptStatus>('ppt_navigate', { id, action, index: index ?? null }),
   captureStart: (token: string, id: string, pid: number) => invoke<void>('window_capture_start', { token, id, pid }),
   captureFrame: (token: string, after: number) => invoke<ArrayBuffer>('window_capture_frame', { token, after }),
   importDropped: (id: string, path: string) => invoke<DroppedSource>('media_import_dropped', { id, path }),

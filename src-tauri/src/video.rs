@@ -42,10 +42,11 @@ pub fn source_url(app: &AppHandle, id: &str) -> Result<String, String> {
 }
 
 #[cfg(windows)]
-fn pick_path(owner: usize) -> Result<Option<PathBuf>, String> {
+pub fn pick_path(owner: usize, powerpoint: bool) -> Result<Option<PathBuf>, String> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
     use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, CommDlgExtendedError, OPENFILENAMEW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OFN_NOCHANGEDIR, OFN_EXPLORER};
-    let filter: Vec<u16> = "Video (*.mp4;*.webm;*.mov;*.mkv;*.m4v)\0*.mp4;*.webm;*.mov;*.mkv;*.m4v\0\0".encode_utf16().collect();
+    let filter_text = if powerpoint { "PowerPoint (*.ppt;*.pptx;*.pps;*.ppsx)\0*.ppt;*.pptx;*.pps;*.ppsx\0\0" } else { "Video (*.mp4;*.webm;*.mov;*.mkv;*.m4v)\0*.mp4;*.webm;*.mov;*.mkv;*.m4v\0\0" };
+    let filter: Vec<u16> = filter_text.encode_utf16().collect();
     let mut buffer = vec![0u16; 32768];
     let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
@@ -71,7 +72,7 @@ pub async fn video_pick(app: AppHandle, window: WebviewWindow, id: String) -> Re
     #[cfg(windows)]
     {
         let owner = window.hwnd().map_err(|e| e.to_string())?.0 as usize;
-        let selected = tauri::async_runtime::spawn_blocking(move || pick_path(owner)).await.map_err(|e| e.to_string())??;
+        let selected = tauri::async_runtime::spawn_blocking(move || pick_path(owner, false)).await.map_err(|e| e.to_string())??;
         let Some(path) = selected else { return Ok(None); };
         register_video(&app, id, path).map(Some)
     }
@@ -127,11 +128,15 @@ pub async fn media_import_dropped(app: AppHandle, window: WebviewWindow, id: Str
         let mut data = store.inner().0.lock().map_err(|_| "Media store unavailable")?;
         data.dropped.remove(&path).ok_or("Tệp chưa được kéo thả vào ứng dụng.")?
     };
+    if crate::powerpoint::is_ppt(&path) {
+        let ppt = crate::powerpoint::register(&app, id, path)?;
+        return Ok(DroppedSource { id: ppt.id, name: ppt.name, url: ppt.url, kind: "ppt" });
+    }
     if mime(&path).is_some() {
         let video = register_video(&app, id, path)?;
         return Ok(DroppedSource { id: video.id, name: video.name, url: video.url, kind: "video" });
     }
-    let mime = image_mime(&path).ok_or("Chỉ hỗ trợ tệp ảnh hoặc video.")?;
+    let mime = image_mime(&path).ok_or("Chỉ hỗ trợ ảnh, video hoặc PowerPoint.")?;
     let mut data = Vec::new();
     File::open(&path).map_err(|e| e.to_string())?.take(16 * 1024 * 1024 + 1)
         .read_to_end(&mut data).map_err(|e| e.to_string())?;

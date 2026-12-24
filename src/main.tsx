@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, CircleAlert, ArrowDownToLine, X, Plus, Film, ChevronDown, Upload, Maximize, Minimize, Trash2 } from 'lucide-react';
+import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, CircleAlert, ArrowDownToLine, X, Plus, Film, ChevronDown, Upload, Maximize, Minimize, Trash2, Presentation } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import { Transport } from './transport';
 import { WindowFeed } from './window-feed';
+import { usePowerPoint, PptPreview, PptControls } from './ppt-controls';
 import { ProjectionView } from './projection';
 import { Soundboard } from './soundboard';
 import { desktop, native, defaults, identity, type Display, type AppWindow, type Preferences, type UpdateConfiguration, type UpdateInfo, type ProjectionFrame, type ProjectionStatus, type VideoControl } from './native';
@@ -23,7 +24,7 @@ function App() {
   const [selectedWindow, setSelectedWindow] = useState('');
   const [query, setQuery] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [media, setMedia] = useState<{id: string; name: string; url: string; type: 'image' | 'video'; file?: File}[]>([]);
+  const [media, setMedia] = useState<{id: string; name: string; url: string; type: 'image' | 'video' | 'ppt'; file?: File}[]>([]);
   const [selectedMedia, setSelectedMedia] = useState('');
   const [videoPicking, setVideoPicking] = useState(false);
   const [videoVolume, setVideoVolume] = useState(100);
@@ -217,6 +218,26 @@ function App() {
   const chosenWindow = windows.find(w => identity(w) === selectedWindow);
   const chosenDisplay = displays.find(d => d.id === selectedDisplay && !d.primary);
   const chosenMedia = media.find(m => m.id === selectedMedia);
+  const ppt = usePowerPoint(chosenMedia?.type === 'ppt' ? chosenMedia.id : undefined, projection.kind === 'ppt' && projection.ready, setNotice);
+  useEffect(() => {
+    if (chosenMedia?.type !== 'ppt' || ppt.index !== 1 || !ppt.slide || chosenMedia.url) return;
+    const url = ppt.slide.url;
+    setMedia(prev => prev.map(m => m.id === chosenMedia.id ? {...m,url} : m));
+  },[chosenMedia?.id,chosenMedia?.type,chosenMedia?.url,ppt.index,ppt.slide]);
+  useEffect(() => {
+    if (!ppt.active || settingsOpen) return;
+    const key = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement ||
+          (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
+      if (['ArrowRight','PageDown','ArrowLeft','PageUp'].includes(event.key)) {
+        event.preventDefault();
+        void ppt.navigate(['ArrowRight','PageDown'].includes(event.key) ? 'next' : 'previous');
+      }
+    };
+    window.addEventListener('keydown',key);
+    return () => window.removeEventListener('keydown',key);
+  },[ppt.active,ppt.index,ppt.navigate,settingsOpen]);
   const [windowCapture, setWindowCapture] = useState<{ selection: string; token: string } | null>(null);
   const [windowCaptureReady, setWindowCaptureReady] = useState(false);
   const [windowCaptureError, setWindowCaptureError] = useState('');
@@ -291,6 +312,17 @@ function App() {
     } catch (e) { setNotice(errorMessage(e)); }
     finally { setVideoPicking(false); }
   }
+  async function addPpt() {
+    if (!desktop || videoPicking) return;
+    setVideoPicking(true);
+    try {
+      const source = await native.pptPick(crypto.randomUUID());
+      if (!source) return;
+      setMedia(prev => [...prev, { ...source, type: 'ppt' }]);
+      setSelectedMedia(source.id); setSelectedWindow('');
+    } catch (e) { setNotice(errorMessage(e)); }
+    finally { setVideoPicking(false); }
+  }
   const filteredMedia = media.filter(m => m.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   function addMedia(files: FileList | File[]) {
     const items = Array.from(files).flatMap(file => {
@@ -322,6 +354,10 @@ function App() {
         });
         }
       }
+      if (kind === 'ppt') {
+        if (!chosenMedia || chosenMedia.type !== 'ppt' || !ppt.count || !ppt.slide) throw new Error('Chờ PowerPoint tải slide.');
+        dataUrl = chosenMedia.id;
+      }
       if (kind === 'window') {
         if (!captureToken || !windowCaptureReady) throw new Error('Chưa nhận được hình ảnh cửa sổ.');
         dataUrl = captureToken;
@@ -331,7 +367,7 @@ function App() {
         previewVideoRef.current?.pause();
         dataUrl = chosenMedia.id;
       }
-      await native.projectionStart(chosenDisplay.id, { kind, dataUrl, fit, volume: kind === 'video' ? videoVolume / 100 : undefined });
+      await native.projectionStart(chosenDisplay.id, { kind, dataUrl, fit, volume: kind === 'video' ? videoVolume / 100 : undefined, slide: kind === 'ppt' ? ppt.index : undefined });
       const status = await native.projectionStatus();
       setProjection(status);
       if (status.error) setNotice(status.error);
@@ -355,26 +391,26 @@ function App() {
       {inventoryErrors.map(e => <div className="message error" key={e}>{e}</div>)}
       <div className="workspace">
         <section className={'panel sources' + (dragging ? ' drag-active' : '')} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }} onDrop={e => { e.preventDefault(); setDragging(false); if (!desktop) addMedia(e.dataTransfer.files); }}>
-          <div className="panel-head"><div className="panel-title"><h2>Nguồn trình chiếu</h2></div><div className="source-tools"><button className="icon-btn add-source" title="Thêm ảnh" aria-label="Thêm ảnh" onClick={() => mediaInput.current?.click()}><Plus size={16}/></button><button className="icon-btn" title="Thêm video" aria-label="Thêm video" disabled={!desktop || videoPicking} onClick={() => void addVideo()}><Film size={17}/></button></div></div>
+          <div className="panel-head"><div className="panel-title"><h2>Nguồn trình chiếu</h2></div><div className="source-tools"><button className="icon-btn add-source" title="Thêm ảnh" aria-label="Thêm ảnh" onClick={() => mediaInput.current?.click()}><Plus size={16}/></button><button className="icon-btn" title="Thêm video" aria-label="Thêm video" disabled={!desktop || videoPicking} onClick={() => void addVideo()}><Film size={17}/></button><button className="icon-btn" title="Thêm PowerPoint" aria-label="Thêm PowerPoint" disabled={!desktop || videoPicking} onClick={()=>void addPpt()}><Presentation size={17}/></button></div></div>
           <input hidden ref={mediaInput} type="file" multiple accept="image/*" onChange={e => { if (e.target.files) addMedia(e.target.files); e.target.value = ''; }}/>
           <div className="search"><Search size={16}/><input aria-label="Tìm nguồn" placeholder="Tìm ứng dụng hoặc nội dung" value={query} onChange={e => setQuery(e.target.value)}/>{query && <button className="icon-btn" aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={14}/></button>}</div>
           <div className="media-section">
-            <div className="group-label">Ảnh và video <span>{filteredMedia.length}</span></div>
+            <div className="group-label">Tệp trình chiếu <span>{filteredMedia.length}</span></div>
             <div className="source-list">
               <div className="media-grid">
                 {filteredMedia.map(m => <div className={'media-tile' + (m.id === selectedMedia ? ' selected' : '')} key={m.id}>
                   <button className="media-select" aria-pressed={m.id === selectedMedia} aria-label={'Chọn ' + m.name} title={m.name} onClick={() => { setSelectedMedia(m.id); setSelectedWindow(''); }}>
                     <span className="media-thumb">
-                      {m.type === 'image' ? <img src={m.url} alt="" loading="lazy" decoding="async"/> : <video src={m.url} muted playsInline preload="metadata"/>}
-                      {m.type === 'video' && <span className="media-type">Video</span>}
+                      {m.type === 'image' ? <img src={m.url} alt="" loading="lazy" decoding="async"/> : m.type === 'ppt' ? m.url ? <img src={m.url} alt="" loading="lazy"/> : <Presentation size={30} color="#e58b61"/> : <video src={m.url} muted playsInline preload="metadata"/>}
+                      {m.type !== 'image' && <span className="media-type">{m.type === 'ppt' ? 'PowerPoint' : 'Video'}</span>}
                     </span>
                     <span className="media-name">{m.name}</span>
                   </button>
                   <button className="icon-btn remove-media" title="Xóa nguồn" aria-label={'Xóa ' + m.name} onClick={() => removeMedia(m.id)}><Trash2 size={14}/></button>
                 </div>)}
               </div>
-              {query && !filteredMedia.length && <div className="empty-source">Không có ảnh hoặc video phù hợp.</div>}
-              <div className="source-add-row"><button className="dropzone" onClick={() => mediaInput.current?.click()}><Upload size={14}/><span>{dragging ? 'Thả tệp tại đây' : 'Thêm ảnh'}</span></button><button className="dropzone" disabled={!desktop || videoPicking} onClick={() => void addVideo()}><Film size={14}/><span>Thêm video</span></button></div>
+              {query && !filteredMedia.length && <div className="empty-source">Không có tệp trình chiếu phù hợp.</div>}
+              <div className="source-add-row"><button className="dropzone" onClick={() => mediaInput.current?.click()}><Upload size={14}/><span>{dragging ? 'Thả tệp tại đây' : 'Thêm ảnh'}</span></button><button className="dropzone" disabled={!desktop || videoPicking} onClick={() => void addVideo()}><Film size={14}/><span>Thêm video</span></button><button className="dropzone" disabled={!desktop || videoPicking} onClick={()=>void addPpt()}><Presentation size={14}/><span>PPT</span></button></div>
             </div>
           </div>
           <div className="applications-section">
@@ -401,17 +437,18 @@ function App() {
           </div>
           <div className="preview-stage" ref={previewRef} style={{ '--preview-ratio': previewRatio } as React.CSSProperties}>
             <div className="preview-frame">
-            {chosenMedia ? chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video ref={previewVideoRef} key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} muted={!!liveVideo} playsInline preload="auto" onTimeUpdate={e => readPreview(e.currentTarget)} onLoadedMetadata={e => readPreview(e.currentTarget)} onPlay={e => readPreview(e.currentTarget)} onPause={e => readPreview(e.currentTarget)} onEnded={e => readPreview(e.currentTarget)} onError={() => setNotice('Không thể phát video đã chọn.')}/> : chosenWindow && captureToken ? <WindowFeed key={captureToken} token={captureToken} fit={fit} preview onReady={() => setWindowCaptureReady(true)} onUnavailable={() => setWindowCaptureReady(false)}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={28} strokeWidth={1.5}/> : <MonitorPlay size={28} strokeWidth={1.5}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn nội dung từ danh sách bên trái'}</span>{chosenWindow && <small>{windowCaptureError || 'Đang kết nối cửa sổ…'}</small>}{chosenWindow && windowCaptureError && !captureMinimized && <button className="subtle" onClick={() => setCaptureRetry(n => n + 1)}>Thử lại</button>}</div>}
+            {chosenMedia ? chosenMedia.type === 'ppt' ? <PptPreview ppt={ppt} fit={fit}/> : chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video ref={previewVideoRef} key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} muted={!!liveVideo} playsInline preload="auto" onTimeUpdate={e => readPreview(e.currentTarget)} onLoadedMetadata={e => readPreview(e.currentTarget)} onPlay={e => readPreview(e.currentTarget)} onPause={e => readPreview(e.currentTarget)} onEnded={e => readPreview(e.currentTarget)} onError={() => setNotice('Không thể phát video đã chọn.')}/> : chosenWindow && captureToken ? <WindowFeed key={captureToken} token={captureToken} fit={fit} preview onReady={() => setWindowCaptureReady(true)} onUnavailable={() => setWindowCaptureReady(false)}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={28} strokeWidth={1.5}/> : <MonitorPlay size={28} strokeWidth={1.5}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn nội dung từ danh sách bên trái'}</span>{chosenWindow && <small>{windowCaptureError || 'Đang kết nối cửa sổ…'}</small>}{chosenWindow && windowCaptureError && !captureMinimized && <button className="subtle" onClick={() => setCaptureRetry(n => n + 1)}>Thử lại</button>}</div>}
             </div>
           </div>
           <div className="projection-toolbar">
-            <button className="primary" disabled={!desktop || !chosenDisplay || (!chosenMedia && (!captureToken || !windowCaptureReady)) || projectionBusy} onClick={() => void startProjection(chosenWindow ? 'window' : chosenMedia?.type === 'video' ? 'video' : 'image')}><MonitorPlay size={16}/> {chosenWindow ? 'Chiếu ứng dụng' : chosenMedia?.type === 'video' ? 'Chiếu video' : 'Chiếu ảnh'}</button>
+            <button className="primary" disabled={!desktop || !chosenDisplay || (!chosenMedia && (!captureToken || !windowCaptureReady)) || (chosenMedia?.type === 'ppt' && (!ppt.count || !ppt.slide)) || projectionBusy} onClick={() => void startProjection(chosenWindow ? 'window' : chosenMedia?.type === 'ppt' ? 'ppt' : chosenMedia?.type === 'video' ? 'video' : 'image')}><MonitorPlay size={16}/> {chosenWindow ? 'Chiếu ứng dụng' : chosenMedia?.type === 'ppt' ? 'Chiếu PPT' : chosenMedia?.type === 'video' ? 'Chiếu video' : 'Chiếu ảnh'}</button>
             <button className="subtle" disabled={!desktop || !chosenDisplay || projectionBusy} onClick={() => void startProjection('test')}>Kiểm tra</button>
             <button className="subtle" disabled={!projection.active || projectionBusy || !chosenDisplay} onClick={() => void startProjection('black')}>Màn hình đen</button>
             <button className="stop-projection" disabled={!projection.active || projectionBusy} onClick={() => void stopProjection()}>Dừng</button>
             <span className="toolbar-spacer"/>
-            <button className="subtle fit-control" disabled={!chosenMedia && !chosenWindow} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ nội dung">{fit === 'contain' ? 'Fit' : 'Fill'}</button>
+            <button className="subtle fit-control" disabled={(!chosenMedia && !chosenWindow) || chosenMedia?.type === 'ppt'} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ nội dung">{fit === 'contain' ? 'Fit' : 'Fill'}</button>
           </div>
+          {chosenMedia?.type === 'ppt' && <PptControls key={chosenMedia.id} id={chosenMedia.id} ppt={ppt}/>}
           </section>
           <div className="playback-stack">
             <Transport label="Video" name={liveVideo ? media.find(m => m.url === projection.videoUrl)?.name : chosenMedia?.name}

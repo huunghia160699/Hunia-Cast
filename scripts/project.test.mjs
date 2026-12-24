@@ -185,3 +185,32 @@ test('window projection uses selected window capture only, shared live preview a
   assert.match(feed, /clearRect/);
   assert.match(lock, /name = "windows-capture"\nversion = "1.5.0"/);
 });
+
+test('PowerPoint is a dedicated local COM source with native monitor placement and slide controls', () => {
+  const worker = readFileSync(new URL('../src-tauri/src/powerpoint.ps1', import.meta.url),'utf8');
+  const backend = readFileSync(new URL('../src-tauri/src/powerpoint.rs', import.meta.url),'utf8');
+  const projection = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
+  const video = readFileSync(new URL('../src-tauri/src/video.rs', import.meta.url),'utf8');
+  const controls = readFileSync(new URL('../src/ppt-controls.tsx', import.meta.url),'utf8');
+  const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  assert.match(worker,/PowerPoint.Application/);
+  assert.match(worker,/AutomationSecurity = 3/);
+  assert.match(worker,/Presentations.Open\(\$path, -1, -1, 0\)/);
+  assert.match(worker,/\$settings.Run\(\)/);
+  assert.match(worker,/SlideShowSettings/);
+  assert.match(worker,/\.View\.GotoSlide/);
+  assert.match(worker,/\.View\.Exit\(\)/);
+  assert.doesNotMatch(worker,/\.Quit\(|Invoke-Expression/);
+  assert.match(worker,/\[IO.File\]::Delete/);
+  assert.match(backend,/SetWindowPos\(hwnd,HWND_TOPMOST/);
+  assert.match(backend,/!before.contains/);
+  assert.match(backend,/is_powerpoint_process/);
+  assert.match(backend,/is_current\(app, revision\)/);
+  assert.match(projection,/crate::powerpoint::start/);
+  assert.match(projection,/crate::powerpoint::stop/);
+  assert.match(video,/powerpoint::is_ppt/);
+  assert.match(video,/data\.dropped\.remove\(&path\)/);
+  assert.match(ui,/Chiếu PPT/);
+  assert.match(controls,/ppt\.navigate\('goto',i\)/);
+  assert.match(controls,/ppt-notes/);
+});

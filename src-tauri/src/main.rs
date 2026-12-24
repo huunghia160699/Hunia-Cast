@@ -7,6 +7,7 @@ mod projection;
 mod dev_sync;
 mod video;
 mod capture;
+mod powerpoint;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -17,6 +18,7 @@ fn main() {
         .manage(projection::ProjectionState::default())
         .manage(video::VideoStore::default())
         .manage(capture::CaptureStore::default())
+        .manage(powerpoint::PptStore::default())
         .on_webview_event(|webview, event| {
             if webview.label() == "main" {
                 if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
@@ -45,6 +47,11 @@ fn main() {
             projection::projection_ready,
             projection::projection_rejected,
             projection::projection_status,
+            powerpoint::ppt_pick,
+            powerpoint::ppt_info,
+            powerpoint::ppt_slide,
+            powerpoint::ppt_status,
+            powerpoint::ppt_navigate,
             capture::window_capture_start,
             capture::window_capture_frame,
             video::video_pick,
