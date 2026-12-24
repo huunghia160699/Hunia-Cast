@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, CircleAlert, ArrowDownToLine, X, Plus, Film, ChevronDown, Upload, Maximize, Trash2 } from 'lucide-react';
+import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, CircleAlert, ArrowDownToLine, X, Plus, Film, ChevronDown, Upload, Maximize, Minimize, Trash2 } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import { Transport } from './transport';
@@ -65,6 +65,53 @@ function App() {
   const [fit, setFit] = useState<'contain' | 'cover'>('contain');
   const mediaInput = useRef<HTMLInputElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
+  const [controlFullscreen, setControlFullscreen] = useState(false);
+  const fullscreenBusy = useRef(false);
+  const toggleControlFullscreen = useCallback(async () => {
+    if (fullscreenBusy.current) return;
+    fullscreenBusy.current = true;
+    try {
+      if (desktop) {
+        const control = getCurrentWindow();
+        if (control.label !== 'main') return;
+        const next = !(await control.isFullscreen());
+        await control.setFullscreen(next);
+        setControlFullscreen(next);
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch (e) { setNotice('Toàn màn hình: ' + errorMessage(e)); }
+    finally { fullscreenBusy.current = false; }
+  }, []);
+  useEffect(() => {
+    let active = true;
+    const sync = () => {
+      if (desktop) void getCurrentWindow().isFullscreen().then(value => {
+        if (active) setControlFullscreen(value);
+      }).catch(() => {});
+      else setControlFullscreen(!!document.fullscreenElement);
+    };
+    sync();
+    const resize = desktop ? getCurrentWindow().onResized(sync) : null;
+    document.addEventListener('fullscreenchange', sync);
+    return () => {
+      active = false;
+      document.removeEventListener('fullscreenchange', sync);
+      if (resize) void resize.then(unlisten => unlisten()).catch(() => {});
+    };
+  }, []);
+  useEffect(() => {
+    const exit = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && controlFullscreen && !settingsOpen) {
+        event.preventDefault();
+        if (desktop) void toggleControlFullscreen();
+      }
+    };
+    window.addEventListener('keydown', exit);
+    return () => window.removeEventListener('keydown', exit);
+  }, [controlFullscreen, settingsOpen, toggleControlFullscreen]);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
   const mediaUrls = useRef(new Set<string>());
   useEffect(() => () => { for (const url of mediaUrls.current) URL.revokeObjectURL(url); mediaUrls.current.clear(); }, []);
@@ -222,7 +269,6 @@ function App() {
     finally { setVideoPicking(false); }
   }
   const filteredMedia = media.filter(m => m.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
-  const outputName = chosenMedia?.name ?? chosenWindow?.title;
   function addMedia(files: FileList | File[]) {
     const items = Array.from(files).flatMap(file => {
       const type = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name) ? 'image' : null;
@@ -322,6 +368,7 @@ function App() {
           <div className="output-device-bar">      <div className="header-actions">
         <div className="display-picker"><Monitor size={17}/><select aria-label="Máy chiếu" value={selectedDisplay} disabled={!displays.some(d => !d.primary)} onChange={e => setSelectedDisplay(e.target.value)}><option value="">Chưa kết nối máy chiếu</option>{displays.filter(d => !d.primary).map(d => <option key={d.id} value={d.id}>{d.name} · {d.width} × {d.height}</option>)}</select><ChevronDown size={14}/></div>
         <button className="icon-btn top-icon" title="Làm mới thiết bị" disabled={!desktop || refreshing} onClick={() => void refresh()}><RefreshCw size={18} className={refreshing ? 'spin' : ''}/></button>
+        <button className="icon-btn top-icon" title={controlFullscreen ? 'Thoát toàn màn hình (Esc)' : 'Toàn màn hình điều khiển'} aria-label={controlFullscreen ? 'Thoát toàn màn hình' : 'Toàn màn hình điều khiển'} aria-pressed={controlFullscreen} onClick={() => void toggleControlFullscreen()}>{controlFullscreen ? <Minimize size={17}/> : <Maximize size={17}/>}</button>
         <button className="icon-btn top-icon" title="Cài đặt" aria-label="Cài đặt" onClick={() => setSettingsOpen(true)}><Settings size={19}/></button>
       </div>
           </div>
@@ -330,12 +377,13 @@ function App() {
             {chosenMedia ? chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video ref={previewVideoRef} key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} muted={!!liveVideo} playsInline preload="auto" onTimeUpdate={e => readPreview(e.currentTarget)} onLoadedMetadata={e => readPreview(e.currentTarget)} onPlay={e => readPreview(e.currentTarget)} onPause={e => readPreview(e.currentTarget)} onEnded={e => readPreview(e.currentTarget)} onError={() => setNotice('Không thể phát video đã chọn.')}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={28} strokeWidth={1.5}/> : <MonitorPlay size={28} strokeWidth={1.5}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn nội dung từ danh sách bên trái'}</span>{chosenWindow && <small>Đã chọn cửa sổ · Chưa thu hình</small>}</div>}
             </div>
           </div>
-          <div className="output-controls"><div className="output-caption"><strong title={outputName}>{outputName ?? 'Chưa có nội dung'}</strong></div><button className="subtle fit-control" disabled={!chosenMedia} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ ảnh xem trước">{fit === 'contain' ? 'Fit' : 'Fill'}</button><button className="icon-btn" aria-label="Xem trước toàn màn hình" title="Xem trước toàn màn hình điều khiển" disabled={!chosenMedia} onClick={() => { void previewRef.current?.requestFullscreen().catch(() => setNotice('Không mở được xem trước toàn màn hình.')); }}><Maximize size={17}/></button></div>
           <div className="projection-toolbar">
             <button className="primary" disabled={!desktop || !chosenDisplay || !chosenMedia || projectionBusy} onClick={() => void startProjection(chosenMedia?.type === 'video' ? 'video' : 'image')}><MonitorPlay size={16}/> {chosenMedia?.type === 'video' ? 'Chiếu video' : 'Chiếu ảnh'}</button>
-            <button className="subtle" disabled={!desktop || !chosenDisplay || projectionBusy} onClick={() => void startProjection('test')}>Kiểm tra máy chiếu</button>
+            <button className="subtle" disabled={!desktop || !chosenDisplay || projectionBusy} onClick={() => void startProjection('test')}>Kiểm tra</button>
             <button className="subtle" disabled={!projection.active || projectionBusy || !chosenDisplay} onClick={() => void startProjection('black')}>Màn hình đen</button>
             <button className="stop-projection" disabled={!projection.active || projectionBusy} onClick={() => void stopProjection()}>Dừng</button>
+            <span className="toolbar-spacer"/>
+            <button className="subtle fit-control" disabled={!chosenMedia} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ nội dung">{fit === 'contain' ? 'Fit' : 'Fill'}</button>
           </div>
           </section>
           <div className="playback-stack">
