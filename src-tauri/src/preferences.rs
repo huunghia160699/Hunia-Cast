@@ -5,13 +5,12 @@ use tauri::{AppHandle, Manager, State};
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
-    pub auto_check_updates: bool,
     pub show_minimized: bool,
     pub refresh_seconds: u32,
 }
 impl Default for Preferences {
     fn default() -> Self {
-        Self { auto_check_updates: true, show_minimized: true, refresh_seconds: 5 }
+        Self { show_minimized: true, refresh_seconds: 5 }
     }
 }
 fn validate(p: &Preferences) -> Result<(), String> {
@@ -83,3 +82,4 @@ mod tests {
         assert_eq!(p, serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap());
     }
 }
+

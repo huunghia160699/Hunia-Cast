@@ -1,13 +1,13 @@
 import { invoke, isTauri } from '@tauri-apps/api/core';
 export interface Display { id: string; name: string; x: number; y: number; width: number; height: number; scaleFactor: number; primary: boolean }
 export interface AppWindow { id: string; title: string; appName: string; pid: number; minimized: boolean }
-export interface Preferences { autoCheckUpdates: boolean; showMinimized: boolean; refreshSeconds: number }
-export interface UpdateConfiguration { configured: boolean; channel: string; version: string }
+export interface Preferences { showMinimized: boolean; refreshSeconds: number }
+export interface UpdateConfiguration { configured: boolean; development: boolean; channel: string; version: string }
 export type ProjectionFrame = { kind: 'image' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover' };
 export interface ProjectionStatus { active: boolean; ready: boolean; displayId: string | null; kind: ProjectionFrame['kind'] | null; error?: string | null }
 export interface OutputFrame { revision: number; frame: ProjectionFrame }
 export interface UpdateInfo { available: boolean; version: string | null; notes: string | null }
-export const defaults: Preferences = { autoCheckUpdates: true, showMinimized: true, refreshSeconds: 5 };
+export const defaults: Preferences = { showMinimized: true, refreshSeconds: 5 };
 export const desktop = isTauri();
 export const native = {
   projectionStart: (displayId: string, frame: ProjectionFrame) => invoke<void>('projection_start', { displayId, frame }),
@@ -27,4 +27,5 @@ export const native = {
   installUpdate: (expectedVersion: string) => invoke<void>('install_update', { expectedVersion }),
 };
 export const identity = (w: AppWindow) => w.id + ':' + w.pid;
+
 

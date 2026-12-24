@@ -59,7 +59,6 @@ function App() {
   const [config, setConfig] = useState<UpdateConfiguration | null>(null);
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
-  const autoChecked = useRef(false);
   const [logDir, setLogDir] = useState('');
   const busy = useRef(false);
 
@@ -99,23 +98,16 @@ function App() {
     return () => clearInterval(interval);
   }, [refresh, prefs.refreshSeconds]);
 
-  const checkUpdate = useCallback(async (silent = false) => {
-    if (!desktop || !config?.configured) return;
+  const checkUpdate = useCallback(async () => {
+    if (!desktop || !config?.configured || config.development) return;
     setChecking(true);
     try {
       const result = await native.checkUpdate();
       setUpdate(result);
-      if (!silent || result.available) setNotice(result.available ? 'Có bản cập nhật ' + result.version : 'Bạn đang dùng phiên bản mới nhất.');
+      setNotice(result.available ? 'Có bản cập nhật ' + result.version : 'Bạn đang dùng phiên bản mới nhất.');
     } catch (e) { setNotice('Cập nhật: ' + errorMessage(e)); }
     finally { setChecking(false); }
-  }, [config?.configured]);
-  useEffect(() => {
-    if (prefsReady && prefs.autoCheckUpdates && config?.configured && !autoChecked.current) {
-      autoChecked.current = true;
-      void checkUpdate(true);
-    }
-  }, [prefsReady, prefs.autoCheckUpdates, config, checkUpdate]);
-
+  }, [config?.configured, config?.development]);
   // Cache one icon per window identity, with bounded concurrency.
   useEffect(() => {
     if (!desktop) return;
@@ -272,13 +264,13 @@ function App() {
       <div className="panel-head"><div className="panel-title"><Settings size={19}/><h2>Cài đặt</h2></div><button className="icon-btn" aria-label="Đóng cài đặt" onClick={() => setSettingsOpen(false)}><X size={20}/></button></div>
       <label className="setting-row"><div><strong>Hiện cửa sổ thu nhỏ</strong><small>Hiện trong danh sách lựa chọn nguồn.</small></div><input className="switch" type="checkbox" checked={prefs.showMinimized} disabled={!prefsReady || savingPrefs} onChange={e => void savePrefs({...prefs, showMinimized: e.target.checked})}/></label>
       <label className="setting-row"><div><strong>Tần suất làm mới</strong><small>Tự động cập nhật ứng dụng và màn hình.</small></div><select value={prefs.refreshSeconds} disabled={!prefsReady || savingPrefs} onChange={e => void savePrefs({...prefs, refreshSeconds: Number(e.target.value)})}>{[3,5,10,15,30,60].map(n => <option key={n} value={n}>{n} giây</option>)}</select></label>
-      <label className="setting-row"><div><strong>Kiểm tra bản mới khi mở</strong><small>Chỉ cài đặt sau khi bạn xác nhận.</small></div><input className="switch" type="checkbox" checked={prefs.autoCheckUpdates} disabled={!prefsReady || savingPrefs} onChange={e => void savePrefs({...prefs, autoCheckUpdates: e.target.checked})}/></label>
-      <div className="setting-row"><div><strong>Phiên bản {config?.version ?? '0.1.0-alpha.1'}</strong><small>{config?.configured ? 'Kênh cập nhật alpha đã cấu hình' : 'Kênh cập nhật chưa cấu hình'}</small></div><button className="subtle" disabled={!config?.configured || checking} onClick={() => void checkUpdate()}><RefreshCw size={15}/> Kiểm tra</button></div>
-      {update?.available && <div className="setting-row"><div><strong>Phiên bản {update.version}</strong><small>{update.notes}</small></div><button className="primary" disabled={checking} onClick={() => void install()}><ArrowDownToLine size={16}/> Cài đặt</button></div>}
+      <div className="setting-row"><div><strong>Phiên bản {config?.version ?? '0.1.0-alpha.1'}</strong><small>{config?.development ? 'Bản dev · đồng bộ mã nguồn qua GitHub' : config?.configured ? 'Cập nhật thủ công' : 'Kênh cập nhật chưa cấu hình'}</small></div>{!config?.development && <button className="subtle" disabled={!config?.configured || checking} onClick={() => void checkUpdate()}><RefreshCw size={15}/> Kiểm tra cập nhật</button>}</div>
+      {!config?.development && update?.available && <div className="setting-row"><div><strong>Phiên bản {update.version}</strong><small>{update.notes}</small></div><button className="primary" disabled={checking} onClick={() => void install()}><ArrowDownToLine size={16}/> Cài đặt</button></div>}
       <div className="setting-row"><div><strong>Dữ liệu cục bộ</strong><small className="path">{logDir || 'Chỉ có trên ứng dụng desktop.'}</small></div></div>
     </section></div>}
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode>{desktop && getCurrentWindow().label === 'projection' ? <ProjectionView/> : <App/>}</React.StrictMode>);
+
 
 

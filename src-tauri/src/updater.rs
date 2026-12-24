@@ -15,17 +15,17 @@ fn endpoint(base: &str) -> Result<Url, String> {
     }
     url.join("hunia-cast/alpha/latest.json").map_err(|e| e.to_string())
 }
-fn configured() -> bool { !KEY.trim().is_empty() && endpoint(BASE).is_ok() }
+fn configured() -> bool { !cfg!(debug_assertions) && !KEY.trim().is_empty() && endpoint(BASE).is_ok() }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct UpdateConfig { configured: bool, channel: &'static str, version: &'static str }
+pub struct UpdateConfig { configured: bool, development: bool, channel: &'static str, version: &'static str }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfo { available: bool, version: Option<String>, notes: Option<String> }
 
 #[tauri::command]
 pub fn update_configuration() -> UpdateConfig {
-    UpdateConfig { configured: configured(), channel: "alpha", version: env!("CARGO_PKG_VERSION") }
+    UpdateConfig { configured: configured(), development: cfg!(debug_assertions), channel: "alpha", version: env!("CARGO_PKG_VERSION") }
 }
 fn updater(app: &AppHandle) -> Result<tauri_plugin_updater::Updater, String> {
     if !configured() { return Err("Update channel has not been configured for this build".into()); }
@@ -59,3 +59,4 @@ mod tests {
         }
     }
 }
+

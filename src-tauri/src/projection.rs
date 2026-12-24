@@ -95,6 +95,7 @@ fn fail_output(app: &AppHandle, revision: u64, message: String) {
         if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
         p.revision = p.revision.wrapping_add(1);
         p.display = None; p.frame = None; p.presented = None; p.ready = false; p.error = Some(message);
+        crate::dev_sync::release_projection();
     };
 }
 
@@ -104,6 +105,7 @@ pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id:
     if !cfg!(windows) { return Err("Pilot projection requires Windows.".into()); }
     frame.validate()?;
     let (pos, size) = monitor_bounds(&app, &display_id)?;
+    crate::dev_sync::hold_projection()?;
     // A source change on the same monitor must never conceal or resize the
     // fullscreen audience window. Keep its last frame visible during decoding.
     if let Some(out) = app.get_webview_window(LABEL) {
@@ -177,7 +179,7 @@ pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id:
         app.emit_to(LABEL, "projection-changed", revision).map_err(|e| e.to_string())?;
         Ok(())
     })();
-    if result.is_err() { clear(&app); }
+    if result.is_err() { clear(&app); crate::dev_sync::release_projection(); }
     result
 }
 
@@ -223,7 +225,7 @@ pub fn projection_rejected(app: AppHandle, window: WebviewWindow, revision: u64)
     if p.revision != revision || p.frame.is_none() { return Ok(()); }
     p.frame = None;
     p.revision = p.revision.wrapping_add(1);
-    if !p.ready { p.display = None; }
+    if !p.ready { p.display = None; crate::dev_sync::release_projection(); }
     p.error = Some("Không đọc được ảnh mới. Nếu đang trình chiếu, ảnh cũ vẫn được giữ nguyên.".into());
     Ok(())
 }
@@ -251,12 +253,14 @@ pub fn projection_status(app: AppHandle, window: WebviewWindow) -> Result<Status
 pub fn projection_stop(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     require(&window, "main")?;
     clear(&app);
+    crate::dev_sync::release_projection();
     Ok(())
 }
 
 pub fn close_output(app: &AppHandle) {
     clear(app);
     if let Some(w) = app.get_webview_window(LABEL) { let _ = w.destroy(); }
+    crate::dev_sync::release_projection();
 }
 
 #[cfg(test)]
@@ -286,4 +290,5 @@ mod tests {
         assert!(Frame { kind:"video".into(), ..test }.validate().is_err());
     }
 }
+
 

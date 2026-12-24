@@ -11,7 +11,7 @@ Windows presentation studio · Alpha 0.1.0-alpha.1
 - On-demand executable icon extraction; packaged apps or inaccessible processes may show a generic icon.
 - Single-screen control UI: source list, display selection, local image/video preview, and configurable soundboard with local file playback, pause, stop, seek, loop and volume. Settings use a modal. Pilot output supports still images and a test pattern on a selected secondary display, with blackout and stop. No application/window capture or video output yet. Media and soundboard files are session-only; add your own files.
 - Local preferences and rotating diagnostic log.
-- Separate alpha updater with Vercel Blob endpoint, public-key verification, automatic startup check when configured, explicit install confirmation.
+- Separate alpha updater with Vercel Blob endpoint, public-key verification, manual check and explicit install confirmation in release builds only.
 - Four CI workflows. Installer is only built manually.
 
 ## Run on Windows x64
@@ -25,7 +25,7 @@ npm ci
 npm run dev
 ```
 
-Frontend preview only: `npm run dev:ui`. `npm run dev:desktop` remains an alias for desktop development. No fabricated devices in browser mode.
+Double-click `Chay-Hunia-Cast.cmd` to pull the latest develop branch and start the app. `npm run dev` checks for fast-forward updates every 10 seconds while running. It preserves local changes and waits while presentation output is active. Frontend updates use Vite HMR; Rust/config/dependency changes restart the dev process. `npm run dev:desktop` runs Tauri without Git auto-sync, and `npm run dev:ui` is frontend-only. Release installers use only the manual update button; they never run Git or npm. No fabricated devices in browser mode.
 Checks: `npm test`, `npm run build`, `cargo check --locked --manifest-path src-tauri/Cargo.toml --all-targets`, `cargo test --locked --manifest-path src-tauri/Cargo.toml`.
 
 Installer: `npm run build:installer` or GitHub Actions **Build Installer**. No signed or tested installer is implied by source availability. See [release setup](docs/RELEASE.md) and [validation checklist](docs/TESTING.md).
@@ -33,3 +33,4 @@ Installer: `npm run build:installer` or GitHub Actions **Build Installer**. No s
 ## Architecture
 
 React/TypeScript/Vite · Tauri 2 · Rust · windows-sys/Win32. No application capture engine yet. Alpha 0.2 will introduce Windows Graphics Capture and a dedicated GPU output surface. The source does not use Seelen UI or ExtendScreen source files; no upstream proprietary asset was copied. Hunia UI remains unchanged. See [provenance](docs/PROVENANCE.md).
+

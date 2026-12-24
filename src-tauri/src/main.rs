@@ -4,6 +4,7 @@ mod inventory;
 mod preferences;
 mod updater;
 mod projection;
+mod dev_sync;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -38,4 +39,5 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("Hunia Cast could not start");
 }
+
 

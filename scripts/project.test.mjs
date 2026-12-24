@@ -24,7 +24,7 @@ test('no legacy updater or UI product IDs', () => {
 
 test('desktop dev starts Vite without recursion and ignores Rust build output', () => {
   const pkg = json('package.json'), tauri = json('src-tauri/tauri.conf.json');
-  assert.equal(pkg.scripts.dev, 'tauri dev');
+  assert.equal(pkg.scripts.dev, 'node scripts/dev-sync.mjs');
   assert.equal(pkg.scripts['dev:desktop'], 'tauri dev');
   assert.equal(pkg.scripts['dev:ui'], 'vite');
   assert.equal(tauri.build.beforeDevCommand, 'npm run dev:ui');
@@ -94,4 +94,16 @@ test('preview canvas follows selected display aspect ratio within both available
   assert.match(css, /width: min\(100cqw, calc\(100cqh \* var\(--preview-ratio\)\)\)/);
   assert.match(css, /aspect-ratio: var\(--preview-ratio\)/);
   assert.match(ui, /className="preview-stage" ref=\{previewRef\}/);
+});
+
+
+test('release updater is manual and dev sync is separate from the installed app', () => {
+  const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  const rust = readFileSync(new URL('../src-tauri/src/updater.rs', import.meta.url),'utf8');
+  const lock = readFileSync(new URL('../src-tauri/src/dev_sync.rs', import.meta.url),'utf8');
+  assert.doesNotMatch(ui, /autoCheckUpdates|checkUpdate\(true\)/);
+  assert.match(ui, /onClick=\{\(\) => void checkUpdate\(\)\}/);
+  assert.match(rust, /!cfg!\(debug_assertions\)/);
+  assert.match(lock, /#\[cfg\(not\(debug_assertions\)\)\]/);
+  assert.match(lock, /create_new\(true\)/);
 });

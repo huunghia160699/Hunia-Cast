@@ -8,3 +8,5 @@
 - Test NSIS install/uninstall under a standard user, no Hunia UI modification.
 - For a signed candidate test disabled configuration, valid signed update, bad signature, stale or changed version and cancelled installation confirmation. Do not publish until tested.
 - Browser mode is intentionally limited to empty inventory and explicitly labeled; no test fixture masquerades as hardware.
+- Dev sync (Windows): run the CMD launcher, push a frontend-only change and observe Vite HMR; push a Rust or dependency change and observe one desktop restart. Verify local edits are preserved, active projection defers sync until Stop, and Ctrl+C stops the launcher.
+- Release updater: confirm that opening the installed app does not check for updates; only clicking Check for updates performs the check and installation requires confirmation.
