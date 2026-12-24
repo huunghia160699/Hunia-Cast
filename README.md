@@ -9,7 +9,7 @@ Windows presentation studio · Alpha 0.1.0-alpha.1
 - Real local monitor inventory (resolution, scale, primary/secondary).
 - Windows top-level application window inventory (HWND + PID, title, process name, minimized state); filters hidden, cloaked and tool windows, excludes Hunia Cast.
 - On-demand executable icon extraction; packaged apps or inaccessible processes may show a generic icon.
-- Control UI with source/display selection, search, settings and periodic refresh. No frames captured, mirrored or displayed to the audience in this version.
+- Single-screen control UI: source list, display selection, local image/video preview, and configurable soundboard with local file playback, pause, stop, seek, loop and volume. Settings use a modal. No frames captured, mirrored or displayed to the audience in this version. Media and soundboard files are session-only; add your own files.
 - Local preferences and rotating diagnostic log.
 - Separate alpha updater with Vercel Blob endpoint, public-key verification, automatic startup check when configured, explicit install confirmation.
 - Four CI workflows. Installer is only built manually.

@@ -32,3 +32,15 @@ test('desktop dev starts Vite without recursion and ignores Rust build output', 
   assert.ok(config.includes("'**/src-tauri/**'"));
   assert.ok(config.includes("'**/target/**'"));
 });
+
+test('local image/video and soundboard use blob URLs without remote media access', () => {
+  const app = json('src-tauri/tauri.conf.json').app;
+  assert.equal(app.windows[0].dragDropEnabled, false);
+  const csp = app.security.csp;
+  assert.match(csp, /img-src 'self' data: blob:/);
+  assert.match(csp, /media-src 'self' blob:/);
+  const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  assert.match(ui, /<Soundboard/);
+  assert.match(ui, /role="dialog"/);
+  assert.doesNotMatch(ui, /setPage\(/);
+});

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, ChevronRight, Check, CircleAlert, ArrowDownToLine, Laptop, CircleHelp, Layers, X } from 'lucide-react';
+import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, Check, CircleAlert, ArrowDownToLine, X, Plus, Film, ChevronDown, Upload, Maximize, Eye, Trash2 } from 'lucide-react';
+import { Soundboard } from './soundboard';
 import { desktop, native, defaults, identity, type Display, type AppWindow, type Preferences, type UpdateConfiguration, type UpdateInfo } from './native';
 import './style.css';
 
@@ -16,7 +17,28 @@ function App() {
   const [selectedDisplay, setSelectedDisplay] = useState('');
   const [selectedWindow, setSelectedWindow] = useState('');
   const [query, setQuery] = useState('');
-  const [page, setPage] = useState<'studio' | 'settings'>('studio');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [media, setMedia] = useState<{id: string; name: string; url: string; type: 'image' | 'video'}[]>([]);
+  const [selectedMedia, setSelectedMedia] = useState('');
+  const [dragging, setDragging] = useState(false);
+  const [fit, setFit] = useState<'contain' | 'cover'>('contain');
+  const mediaInput = useRef<HTMLInputElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const mediaUrls = useRef(new Set<string>());
+  useEffect(() => () => { for (const url of mediaUrls.current) URL.revokeObjectURL(url); mediaUrls.current.clear(); }, []);
+  useEffect(() => {
+    // Prevent an accidental drop outside the sources panel from navigating away.
+    const prevent = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
+    window.addEventListener('dragover', prevent);
+    window.addEventListener('drop', prevent);
+    return () => { window.removeEventListener('dragover', prevent); window.removeEventListener('drop', prevent); };
+  }, []);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const close = (e: KeyboardEvent) => { if (e.key === 'Escape') setSettingsOpen(false); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [settingsOpen]);
   const [refreshing, setRefreshing] = useState(false);
   const [inventoryErrors, setInventoryErrors] = useState<string[]>([]);
   const [notice, setNotice] = useState('');
@@ -112,62 +134,72 @@ function App() {
   const filtered = windows.filter(w => (prefs.showMinimized || !w.minimized) && (w.title + ' ' + w.appName).toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const chosenWindow = windows.find(w => identity(w) === selectedWindow);
   const chosenDisplay = displays.find(d => d.id === selectedDisplay && !d.primary);
-  function displayCard(d: Display, index: number) {
-    const active = d.id === selectedDisplay;
-    return <button className={'display-card ' + (active ? 'selected' : '')} key={d.id} disabled={d.primary} onClick={() => setSelectedDisplay(d.id)}>
-      <div className="monitor-graphic">{d.primary ? <Laptop size={36}/> : <Monitor size={36}/>}<span>{index+1}</span></div>
-      <div className="display-detail"><strong title={d.name}>{d.name}</strong><span>{d.width} × {d.height} · {Math.round(d.scaleFactor * 100)}%</span><span className="small">{d.primary ? 'Màn hình điều khiển' : 'Màn hình phụ'}</span></div>
-      {active && <Check size={17} className="accent"/>}
-    </button>;
+  const chosenMedia = media.find(m => m.id === selectedMedia);
+  const filteredMedia = media.filter(m => m.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+  const outputName = chosenMedia?.name ?? chosenWindow?.title;
+  function addMedia(files: FileList | File[]) {
+    const items = Array.from(files).flatMap(file => {
+      const type = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name) ? 'image' : file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv)$/i.test(file.name) ? 'video' : null;
+      if (!type) return [];
+      const url = URL.createObjectURL(file); mediaUrls.current.add(url);
+      return [{ id: crypto.randomUUID(), name: file.name, url, type: type as 'image' | 'video' }];
+    });
+    if (items.length) { setMedia(prev => [...prev, ...items]); setSelectedMedia(items[0].id); setSelectedWindow(''); }
+    if (items.length !== files.length) setNotice('Chọn ảnh hoặc video. Mở PowerPoint/PDF trong ứng dụng Windows rồi chọn cửa sổ.');
+  }
+  function removeMedia(id: string) {
+    const item = media.find(m => m.id === id);
+    if (item) { URL.revokeObjectURL(item.url); mediaUrls.current.delete(item.url); }
+    setMedia(prev => prev.filter(m => m.id !== id)); if (selectedMedia === id) setSelectedMedia('');
   }
   return <div className="shell">
-    <aside>
-      <div className="brand"><span className="brand-icon"><MonitorPlay size={23}/></span><div><strong>Hunia Cast</strong><small>Presentation Studio</small></div></div>
-      <nav>
-        <button className={page === 'studio' ? 'active' : ''} onClick={() => setPage('studio')}><Layers size={17}/> Studio</button>
-        <button className={page === 'settings' ? 'active' : ''} onClick={() => setPage('settings')}><Settings size={17}/> Cài đặt</button>
-      </nav>
-      <div className="sidebar-bottom"><CircleHelp size={16}/><div><strong>Alpha 0.1</strong><small>{config?.version ?? '0.1.0-alpha.1'}</small></div></div>
-    </aside>
+    <header className="topbar">
+      <div className="brand"><span className="brand-icon"><MonitorPlay size={23}/></span><div><h1>Hunia Cast</h1><span>Điều khiển trình chiếu</span></div></div>
+      <div className="header-actions">
+        <div className="display-picker"><Monitor size={17}/><select aria-label="Máy chiếu" value={selectedDisplay} disabled={!displays.some(d => !d.primary)} onChange={e => setSelectedDisplay(e.target.value)}><option value="">Chưa kết nối máy chiếu</option>{displays.filter(d => !d.primary).map(d => <option key={d.id} value={d.id}>{d.name} · {d.width} × {d.height}</option>)}</select><ChevronDown size={14}/></div>
+        <button className="icon-btn top-icon" title="Làm mới thiết bị" disabled={!desktop || refreshing} onClick={() => void refresh()}><RefreshCw size={18} className={refreshing ? 'spin' : ''}/></button>
+        <button className="icon-btn top-icon" title="Cài đặt" aria-label="Cài đặt" onClick={() => setSettingsOpen(true)}><Settings size={19}/></button>
+      </div>
+    </header>
     <main>
-      <header><div><div className="eyebrow">HUNIA CAST</div><h1>{page === 'studio' ? 'Studio' : 'Cài đặt'}</h1><p>{page === 'studio' ? 'Chọn nguồn và màn hình trình chiếu.' : 'Tùy chỉnh ứng dụng và quản lý cập nhật.'}</p></div>
-        {page === 'studio' && <button className="secondary" onClick={() => void refresh()} disabled={!desktop || refreshing}><RefreshCw size={16} className={refreshing ? 'spin' : ''}/> Làm mới</button>}
-      </header>
-      {!desktop && <div className="message"><CircleAlert size={18}/> Chế độ xem frontend. Nhận diện thiết bị chỉ hoạt động khi chạy Hunia Cast bằng Tauri trên Windows.</div>}
-      {notice && <div className="message" role="status"><CircleAlert size={17}/><span>{notice}</span><button className="icon-btn" aria-label="Đóng thông báo" onClick={() => setNotice('')}><X size={16}/></button></div>}
-      {page === 'studio' ? <>
-        {inventoryErrors.map(e => <div className="message error" key={e}>{e}</div>)}
-        <section><div className="section-title"><h2><Monitor size={18}/> Màn hình</h2><span>{displays.length} thiết bị</span></div>
-          {displays.length ? <div className="display-grid">{displays.map(displayCard)}</div> : <div className="empty compact"><Monitor size={26}/><span>{refreshing ? 'Đang nhận diện…' : 'Chưa tìm thấy màn hình.'}</span></div>}
+      {notice && <div className="message" role="status"><CircleAlert size={16}/><span>{notice}</span><button className="icon-btn" aria-label="Đóng thông báo" onClick={() => setNotice('')}><X size={16}/></button></div>}
+      {inventoryErrors.map(e => <div className="message error" key={e}>{e}</div>)}
+      <div className="workspace">
+        <section className={'panel sources' + (dragging ? ' drag-active' : '')} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }} onDrop={e => { e.preventDefault(); setDragging(false); addMedia(e.dataTransfer.files); }}>
+          <div className="panel-head"><div className="panel-title"><WindowIcon size={18}/><h2>Nguồn trình chiếu</h2></div><button className="icon-btn add-source" title="Thêm ảnh hoặc video" aria-label="Thêm ảnh hoặc video" onClick={() => mediaInput.current?.click()}><Plus size={20}/></button></div>
+          <input hidden ref={mediaInput} type="file" multiple accept="image/*,video/*,.mkv,.mov" onChange={e => { if (e.target.files) addMedia(e.target.files); e.target.value = ''; }}/>
+          <div className="search"><Search size={16}/><input aria-label="Tìm nguồn" placeholder="Tìm ứng dụng hoặc nội dung" value={query} onChange={e => setQuery(e.target.value)}/>{query && <button className="icon-btn" aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={14}/></button>}</div>
+          <div className="source-list">
+            <div className="group-label">Ứng dụng đang mở <span>{filtered.length}</span></div>
+            {filtered.length ? filtered.map(w => <button key={identity(w)} className={'source-row ' + (identity(w) === selectedWindow ? 'selected' : '')} onClick={() => { setSelectedWindow(identity(w)); setSelectedMedia(''); }}><span className="app-icon">{icons[identity(w)] ? <img src={icons[identity(w)]!} alt=""/> : <WindowIcon size={20}/>}</span><span className="source-info"><strong title={w.title}>{w.title}</strong><small>{w.appName}{w.minimized ? ' · Thu nhỏ' : ''}</small></span>{identity(w) === selectedWindow && <Check size={16} className="accent"/>}</button>) : <div className="empty-source">{!desktop ? 'Mở Hunia Cast trên Windows để xem ứng dụng.' : refreshing ? 'Đang nhận diện ứng dụng…' : query ? 'Không có kết quả.' : 'Chưa có cửa sổ ứng dụng.'}</div>}
+            <div className="group-label media-group">Ảnh và video <span>{filteredMedia.length}</span></div>
+            {filteredMedia.map(m => <div className={'media-row ' + (m.id === selectedMedia ? 'selected' : '')} key={m.id}><button className="source-row" onClick={() => { setSelectedMedia(m.id); setSelectedWindow(''); }}><span className="app-icon">{m.type === 'image' ? <img src={m.url} alt=""/> : <Film size={20}/>}</span><span className="source-info"><strong title={m.name}>{m.name}</strong><small>{m.type === 'image' ? 'Hình ảnh' : 'Video'}</small></span>{m.id === selectedMedia && <Check size={15} className="accent"/>}</button><button className="icon-btn remove-media" title="Xóa nguồn" aria-label={'Xóa ' + m.name} onClick={() => removeMedia(m.id)}><Trash2 size={15}/></button></div>)}
+            <button className="dropzone" onClick={() => mediaInput.current?.click()}><Upload size={18}/><span>{dragging ? 'Thả tệp tại đây' : 'Kéo thả ảnh, video vào đây'}</span><small>hoặc chọn tệp</small></button>
+          </div>
+          <div className="sources-footer"><span><i className={'dot ' + (desktop ? 'connected' : '')}/>{desktop ? 'Thiết bị cục bộ' : 'Chế độ xem frontend'}</span><span>{windows.length + media.length} nguồn</span></div>
         </section>
-        <div className="studio-grid">
-          <section className="sources"><div className="section-title"><h2><WindowIcon size={18}/> Ứng dụng đang mở</h2><span>{filtered.length}</span></div>
-            <div className="search"><Search size={16}/><input aria-label="Tìm ứng dụng" placeholder="Tìm ứng dụng hoặc cửa sổ" value={query} onChange={e => setQuery(e.target.value)}/></div>
-            <div className="window-list">{filtered.length ? filtered.map(w => <button key={identity(w)} className={'window-row ' + (identity(w) === selectedWindow ? 'selected' : '')} onClick={() => setSelectedWindow(identity(w))}>
-              <span className="app-icon">{icons[identity(w)] ? <img src={icons[identity(w)]!} alt=""/> : <WindowIcon size={21}/>}</span><span className="window-info"><strong title={w.title}>{w.title}</strong><small>{w.appName}{w.minimized ? ' · Thu nhỏ' : ''}</small></span>{identity(w) === selectedWindow ? <Check size={17} className="accent"/> : <ChevronRight size={15}/>}
-            </button>) : <div className="empty"><WindowIcon size={28}/><span>{query ? 'Không có kết quả phù hợp.' : 'Không có cửa sổ để hiển thị.'}</span></div>}</div>
-          </section>
-          <section className="output"><div className="section-title"><h2><MonitorPlay size={18}/> Đầu ra</h2><span className="status"><i/> Chưa trình chiếu</span></div>
-            <div className="preview"><MonitorPlay size={45} strokeWidth={1.3}/><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><small>{chosenWindow?.title ?? 'Chọn cửa sổ ứng dụng từ danh sách.'}</small></div>
-            <div className="selection"><span>Nguồn</span><strong title={chosenWindow?.title}>{chosenWindow?.title ?? '—'}</strong></div>
-            <div className="selection"><span>Đích</span><strong>{chosenDisplay?.name ?? 'Chưa có màn hình phụ'}</strong></div>
-            <div className="phase-note"><CircleAlert size={16}/> Alpha 0.1 chỉ nhận diện và chọn nguồn. Trình chiếu trực tiếp sẽ được bổ sung trong Alpha 0.2.</div>
-          </section>
-        </div>
-      </> : <>
-        <section className="settings-panel"><div className="section-title"><h2>Cấu hình nhận diện</h2></div>
-          <label className="setting-row"><div><strong>Hiện cửa sổ thu nhỏ</strong><small>Hiện trong danh sách lựa chọn nguồn.</small></div><input className="switch" type="checkbox" checked={prefs.showMinimized} disabled={!prefsReady || savingPrefs} onChange={e => void savePrefs({...prefs, showMinimized: e.target.checked})}/></label>
-          <label className="setting-row"><div><strong>Tần suất làm mới</strong><small>Tự động cập nhật ứng dụng và màn hình.</small></div><select value={prefs.refreshSeconds} disabled={!prefsReady || savingPrefs} onChange={e => void savePrefs({...prefs, refreshSeconds: Number(e.target.value)})}>{[3,5,10,15,30,60].map(n => <option key={n} value={n}>{n} giây</option>)}</select></label>
+        <section className="panel output">
+          <div className="panel-head"><div className="panel-title"><MonitorPlay size={18}/><h2>Máy chiếu</h2></div><span className="output-status"><i className="dot"/> Chưa trình chiếu</span></div>
+          <div className="preview-frame" ref={previewRef}>
+            {chosenMedia ? chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} controls preload="metadata" onError={() => setNotice('Không thể phát video đã chọn.')}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={38} strokeWidth={1.4}/> : <MonitorPlay size={42} strokeWidth={1.3}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn cửa sổ hoặc thêm ảnh, video từ bên trái'}</span>{chosenWindow && <small>Đã chọn cửa sổ · Chưa thu hình</small>}</div>}
+            {chosenMedia && <span className="preview-tag"><Eye size={12}/> Xem trước cục bộ</span>}
+          </div>
+          <div className="output-controls"><div className="output-caption"><strong title={outputName}>{outputName ?? 'Chưa có nội dung'}</strong><small>{chosenDisplay ? chosenDisplay.name + ' · ' + chosenDisplay.width + ' × ' + chosenDisplay.height : 'Chưa kết nối màn hình phụ'}</small></div><button className="subtle fit-control" disabled={!chosenMedia} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ ảnh xem trước">{fit === 'contain' ? 'Fit' : 'Fill'}</button><button className="icon-btn" aria-label="Xem trước toàn màn hình" title="Xem trước toàn màn hình điều khiển" disabled={!chosenMedia} onClick={() => { void previewRef.current?.requestFullscreen().catch(() => setNotice('Không mở được xem trước toàn màn hình.')); }}><Maximize size={17}/></button></div>
+          <div className="output-note"><CircleAlert size={14}/> Chỉ xem trước cục bộ; engine xuất hình sang máy chiếu chưa được tích hợp.</div>
         </section>
-        <section className="settings-panel"><div className="section-title"><h2>Cập nhật phần mềm</h2><span>{config?.channel ?? 'alpha'}</span></div>
-          <label className="setting-row"><div><strong>Kiểm tra bản mới khi mở</strong><small>Chỉ cài đặt sau khi bạn xác nhận.</small></div><input className="switch" type="checkbox" checked={prefs.autoCheckUpdates} disabled={!prefsReady || savingPrefs} onChange={e => void savePrefs({...prefs, autoCheckUpdates: e.target.checked})}/></label>
-          <div className="setting-row"><div><strong>Phiên bản {config?.version ?? '0.1.0-alpha.1'}</strong><small>{config?.configured ? 'Kênh cập nhật alpha đã cấu hình' : 'Kênh cập nhật chưa được cấu hình trong bản build'}</small></div><button className="secondary" disabled={!config?.configured || checking} onClick={() => void checkUpdate()}><RefreshCw size={15}/> Kiểm tra</button></div>
-          {update?.available && <div className="setting-row"><div><strong>Phiên bản {update.version}</strong><small>{update.notes}</small></div><button className="primary" disabled={checking} onClick={() => void install()}><ArrowDownToLine size={16}/> Cài đặt</button></div>}
-        </section>
-        <section className="settings-panel"><div className="section-title"><h2>Dữ liệu cục bộ</h2></div><p className="path">{logDir || 'Đường dẫn sẽ hiển thị khi mở ứng dụng desktop.'}</p></section>
-      </>}
-      <footer><span><i/> {desktop ? 'Desktop · Thiết bị cục bộ' : 'Frontend preview'}</span><span>Alpha 0.1 · Chưa phát nội dung ra màn hình ngoài</span></footer>
+      </div>
+      <Soundboard notify={setNotice}/>
     </main>
+    <footer><span><i className={'dot ' + (chosenDisplay ? 'connected' : '')}/>{chosenDisplay ? 'Màn hình phụ đã kết nối' : 'Chưa kết nối máy chiếu'} </span><span>Hunia Cast · {config?.version ?? '0.1.0-alpha.1'}</span></footer>
+    {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}><section className="settings-dialog" role="dialog" aria-modal="true" aria-label="Cài đặt" onClick={e => e.stopPropagation()}>
+      <div className="panel-head"><div className="panel-title"><Settings size={19}/><h2>Cài đặt</h2></div><button className="icon-btn" aria-label="Đóng cài đặt" onClick={() => setSettingsOpen(false)}><X size={20}/></button></div>
+      <label className="setting-row"><div><strong>Hiện cửa sổ thu nhỏ</strong><small>Hiện trong danh sách lựa chọn nguồn.</small></div><input className="switch" type="checkbox" checked={prefs.showMinimized} disabled={!prefsReady || savingPrefs} onChange={e => void savePrefs({...prefs, showMinimized: e.target.checked})}/></label>
+      <label className="setting-row"><div><strong>Tần suất làm mới</strong><small>Tự động cập nhật ứng dụng và màn hình.</small></div><select value={prefs.refreshSeconds} disabled={!prefsReady || savingPrefs} onChange={e => void savePrefs({...prefs, refreshSeconds: Number(e.target.value)})}>{[3,5,10,15,30,60].map(n => <option key={n} value={n}>{n} giây</option>)}</select></label>
+      <label className="setting-row"><div><strong>Kiểm tra bản mới khi mở</strong><small>Chỉ cài đặt sau khi bạn xác nhận.</small></div><input className="switch" type="checkbox" checked={prefs.autoCheckUpdates} disabled={!prefsReady || savingPrefs} onChange={e => void savePrefs({...prefs, autoCheckUpdates: e.target.checked})}/></label>
+      <div className="setting-row"><div><strong>Phiên bản {config?.version ?? '0.1.0-alpha.1'}</strong><small>{config?.configured ? 'Kênh cập nhật alpha đã cấu hình' : 'Kênh cập nhật chưa cấu hình'}</small></div><button className="subtle" disabled={!config?.configured || checking} onClick={() => void checkUpdate()}><RefreshCw size={15}/> Kiểm tra</button></div>
+      {update?.available && <div className="setting-row"><div><strong>Phiên bản {update.version}</strong><small>{update.notes}</small></div><button className="primary" disabled={checking} onClick={() => void install()}><ArrowDownToLine size={16}/> Cài đặt</button></div>}
+      <div className="setting-row"><div><strong>Dữ liệu cục bộ</strong><small className="path">{logDir || 'Chỉ có trên ứng dụng desktop.'}</small></div></div>
+    </section></div>}
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
