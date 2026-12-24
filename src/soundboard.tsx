@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Flag, Hand, Gift, Music, Users, PartyPopper, Plus, Play, Pause, Square, Repeat, Volume2, Ellipsis, AudioLines, Upload, Trash2, Pencil } from 'lucide-react';
+import { Plus, Play, Pause, Square, Repeat, Volume2, Ellipsis, AudioLines, Upload, Trash2, Pencil } from 'lucide-react';
 
-type Sound = { id: string; name: string; color: string; icon: string; url?: string; fileName?: string };
+type Sound = { id: string; name: string; url?: string; fileName?: string };
 const initial: Sound[] = [
-  { id: 'anthem', name: 'Quốc ca', color: 'red', icon: 'flag' },
-  { id: 'applause', name: 'Vỗ tay', color: 'amber', icon: 'hand' },
-  { id: 'awards', name: 'Trao thưởng', color: 'purple', icon: 'gift' },
-  { id: 'background', name: 'Nhạc nền', color: 'blue', icon: 'music' },
-  { id: 'welcome', name: 'Đón khách', color: 'teal', icon: 'users' },
-  { id: 'opening', name: 'Khai mạc', color: 'pink', icon: 'party' },
+  { id: 'anthem', name: 'Quốc ca' },
+  { id: 'applause', name: 'Vỗ tay' },
+  { id: 'awards', name: 'Trao thưởng' },
+  { id: 'background', name: 'Nhạc nền' },
+  { id: 'welcome', name: 'Đón khách' },
+  { id: 'opening', name: 'Khai mạc' },
 ];
-const icons = { flag: Flag, hand: Hand, gift: Gift, music: Music, users: Users, party: PartyPopper };
 const format = (n: number) => !Number.isFinite(n) ? '0:00' : Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
 
 export function Soundboard({ notify }: { notify: (text: string) => void }) {
@@ -49,7 +48,7 @@ export function Soundboard({ notify }: { notify: (text: string) => void }) {
     const url = URL.createObjectURL(file);
     urls.current.add(url);
     if (id) setSounds(prev => prev.map(s => s.id === id ? { ...s, url, fileName: file.name } : s));
-    else setSounds(prev => [...prev, { id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ''), color: 'blue', icon: 'music', url, fileName: file.name }]);
+    else setSounds(prev => [...prev, { id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, ''), url, fileName: file.name }]);
   }
   async function play(sound: Sound) {
     if (!sound.url) { choose(sound.id); return; }
@@ -62,18 +61,16 @@ export function Soundboard({ notify }: { notify: (text: string) => void }) {
     try { await a.play(); } catch { notify('Không phát được âm thanh. Hãy kiểm tra định dạng tệp.'); }
   }
   return <section className="panel soundboard">
-    <div className="panel-head"><div className="panel-title"><AudioLines size={18}/><h2>Âm thanh nhanh</h2><span className="count">{sounds.filter(s => s.url).length}/{sounds.length}</span></div><button className="subtle" onClick={() => choose(null)}><Plus size={15}/> Thêm âm thanh</button></div>
+    <div className="panel-head"><div className="panel-title"><AudioLines size={15}/><h2>Âm thanh nhanh</h2></div><button className="subtle" onClick={() => choose(null)}><Plus size={14}/> Thêm</button></div>
     <input ref={input} type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.wma,.opus" hidden onChange={e => { const file = e.target.files?.[0]; if (file) attach(file); e.target.value = ''; }}/>
     <audio ref={audio} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onTimeUpdate={e => setTime(e.currentTarget.currentTime)} onLoadedMetadata={e => setDuration(e.currentTarget.duration)} onError={() => { setPlaying(false); notify('Không đọc được tệp âm thanh.'); }}/>
     <div className="sound-grid">{sounds.map(sound => {
-      const Icon = icons[sound.icon as keyof typeof icons] || Music;
-      return <div className={'sound-pad ' + sound.color + (active === sound.id && playing ? ' playing' : '')} key={sound.id}>
-        <button className="sound-main" onClick={() => void play(sound)} title={sound.fileName || 'Chọn tệp âm thanh cho ' + sound.name}>
-          <span className="sound-icon"><Icon size={23}/></span>
-          <span className="sound-label">{sound.name}</span><small>{active === sound.id && playing ? 'Đang phát' : sound.url ? 'Sẵn sàng' : 'Chọn tệp'}</small>
+      return <div className={'sound-pad' + (sound.url ? ' loaded' : ' empty') + (active === sound.id ? ' current' : '') + (active === sound.id && playing ? ' playing' : '')} key={sound.id}>
+        <button className="sound-main" onClick={() => void play(sound)} aria-label={(sound.url ? active === sound.id && playing ? 'Tạm dừng ' : 'Phát ' : 'Chọn tệp cho ') + sound.name} title={sound.fileName || 'Chọn tệp âm thanh cho ' + sound.name}>
           <span className="pad-action">{sound.url ? active === sound.id && playing ? <Pause size={14}/> : <Play size={14}/> : <Plus size={14}/>}</span>
+          <span className="sound-label">{sound.name}</span>
         </button>
-        <button className="pad-menu icon-btn" title={'Tùy chỉnh ' + sound.name} aria-label={'Tùy chỉnh ' + sound.name} onClick={() => setMenu(menu === sound.id ? null : sound.id)}><Ellipsis size={17}/></button>
+        <button className="pad-menu icon-btn" title={'Tùy chỉnh ' + sound.name} aria-label={'Tùy chỉnh ' + sound.name} onClick={() => setMenu(menu === sound.id ? null : sound.id)}><Ellipsis size={15}/></button>
         {menu === sound.id && <><button className="dismiss-menu" aria-label="Đóng tùy chỉnh" onClick={() => setMenu(null)}/><div className="pad-popover"><button onClick={() => choose(sound.id)}><Upload size={14}/> Chọn tệp</button><button onClick={() => { setRenaming(sound.id); setLabel(sound.name); setMenu(null); }}><Pencil size={14}/> Đổi tên</button><button onClick={() => remove(sound.id)}><Trash2 size={14}/> {initial.some(s => s.id === sound.id) ? 'Bỏ tệp' : 'Xóa nút'}</button></div></>}
         {renaming === sound.id && <form className="rename-form" onSubmit={e => { e.preventDefault(); if (label.trim()) setSounds(prev => prev.map(s => s.id === sound.id ? { ...s, name: label.trim() } : s)); setRenaming(null); }}><input autoFocus value={label} onChange={e => setLabel(e.target.value)} aria-label="Tên nút"/><button type="submit">Lưu</button><button type="button" onClick={() => setRenaming(null)}>Hủy</button></form>}
       </div>;
@@ -81,7 +78,7 @@ export function Soundboard({ notify }: { notify: (text: string) => void }) {
     <div className="audio-transport">
       <button className="transport-play" title={playing ? 'Tạm dừng' : 'Phát'} disabled={!current?.url} onClick={() => current && void play(current)}>{playing ? <Pause size={17}/> : <Play size={17}/>}</button>
       <button className="icon-btn" title="Dừng" disabled={!current?.url} onClick={stop}><Square size={16}/></button>
-      <div className="audio-name"><strong>{current?.name ?? 'Chưa chọn âm thanh'}</strong><small>{current?.fileName ?? 'Thêm file âm thanh của bạn'}</small></div>
+      <div className="audio-name"><strong>{current?.name ?? 'Chưa chọn âm thanh'}</strong><small>{current?.fileName ?? 'Chưa có tệp'}</small></div>
       <span className="time">{format(time)} / {format(duration)}</span>
       <input aria-label="Vị trí phát âm thanh" className="seek" type="range" min={0} max={Number.isFinite(duration) && duration > 0 ? duration : 1} step={0.1} value={time} disabled={!duration || !Number.isFinite(duration)} onChange={e => { if (audio.current) { audio.current.currentTime = +e.target.value; setTime(+e.target.value); } }}/>
       <button className={'icon-btn loop ' + (loop ? 'enabled' : '')} aria-pressed={loop} title="Phát lặp" onClick={() => setLoop(!loop)}><Repeat size={17}/></button>
@@ -89,3 +86,4 @@ export function Soundboard({ notify }: { notify: (text: string) => void }) {
     </div>
   </section>;
 }
+

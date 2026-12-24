@@ -198,7 +198,7 @@ function App() {
   }
   return <div className="shell">
     <header className="topbar">
-      <div className="brand"><span className="brand-icon"><MonitorPlay size={23}/></span><div><h1>Hunia Cast</h1><span>Điều khiển trình chiếu</span></div></div>
+      <div className="brand"><span className="brand-icon"><MonitorPlay size={20}/></span><h1>Hunia Cast</h1></div>
       <div className="header-actions">
         <div className="display-picker"><Monitor size={17}/><select aria-label="Máy chiếu" value={selectedDisplay} disabled={!displays.some(d => !d.primary)} onChange={e => setSelectedDisplay(e.target.value)}><option value="">Chưa kết nối máy chiếu</option>{displays.filter(d => !d.primary).map(d => <option key={d.id} value={d.id}>{d.name} · {d.width} × {d.height}</option>)}</select><ChevronDown size={14}/></div>
         <button className="icon-btn top-icon" title="Làm mới thiết bị" disabled={!desktop || refreshing} onClick={() => void refresh()}><RefreshCw size={18} className={refreshing ? 'spin' : ''}/></button>
@@ -210,7 +210,7 @@ function App() {
       {inventoryErrors.map(e => <div className="message error" key={e}>{e}</div>)}
       <div className="workspace">
         <section className={'panel sources' + (dragging ? ' drag-active' : '')} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }} onDrop={e => { e.preventDefault(); setDragging(false); addMedia(e.dataTransfer.files); }}>
-          <div className="panel-head"><div className="panel-title"><WindowIcon size={18}/><h2>Nguồn trình chiếu</h2></div><button className="icon-btn add-source" title="Thêm ảnh hoặc video" aria-label="Thêm ảnh hoặc video" onClick={() => mediaInput.current?.click()}><Plus size={20}/></button></div>
+          <div className="panel-head"><div className="panel-title"><h2>Nguồn trình chiếu</h2></div><button className="icon-btn add-source" title="Thêm ảnh hoặc video" aria-label="Thêm ảnh hoặc video" onClick={() => mediaInput.current?.click()}><Plus size={16}/></button></div>
           <input hidden ref={mediaInput} type="file" multiple accept="image/*,video/*,.mkv,.mov" onChange={e => { if (e.target.files) addMedia(e.target.files); e.target.value = ''; }}/>
           <div className="search"><Search size={16}/><input aria-label="Tìm nguồn" placeholder="Tìm ứng dụng hoặc nội dung" value={query} onChange={e => setQuery(e.target.value)}/>{query && <button className="icon-btn" aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={14}/></button>}</div>
           <div className="source-list">
@@ -218,14 +218,14 @@ function App() {
             {filtered.length ? filtered.map(w => <button key={identity(w)} className={'source-row ' + (identity(w) === selectedWindow ? 'selected' : '')} onClick={() => { setSelectedWindow(identity(w)); setSelectedMedia(''); }}><span className="app-icon">{icons[identity(w)] ? <img src={icons[identity(w)]!} alt=""/> : <WindowIcon size={20}/>}</span><span className="source-info"><strong title={w.title}>{w.title}</strong><small>{w.appName}{w.minimized ? ' · Thu nhỏ' : ''}</small></span>{identity(w) === selectedWindow && <Check size={16} className="accent"/>}</button>) : <div className="empty-source">{!desktop ? 'Mở Hunia Cast trên Windows để xem ứng dụng.' : refreshing ? 'Đang nhận diện ứng dụng…' : query ? 'Không có kết quả.' : 'Chưa có cửa sổ ứng dụng.'}</div>}
             <div className="group-label media-group">Ảnh và video <span>{filteredMedia.length}</span></div>
             {filteredMedia.map(m => <div className={'media-row ' + (m.id === selectedMedia ? 'selected' : '')} key={m.id}><button className="source-row" onClick={() => { setSelectedMedia(m.id); setSelectedWindow(''); }}><span className="app-icon">{m.type === 'image' ? <img src={m.url} alt=""/> : <Film size={20}/>}</span><span className="source-info"><strong title={m.name}>{m.name}</strong><small>{m.type === 'image' ? 'Hình ảnh' : 'Video'}</small></span>{m.id === selectedMedia && <Check size={15} className="accent"/>}</button><button className="icon-btn remove-media" title="Xóa nguồn" aria-label={'Xóa ' + m.name} onClick={() => removeMedia(m.id)}><Trash2 size={15}/></button></div>)}
-            <button className="dropzone" onClick={() => mediaInput.current?.click()}><Upload size={18}/><span>{dragging ? 'Thả tệp tại đây' : 'Kéo thả ảnh, video vào đây'}</span><small>hoặc chọn tệp</small></button>
+            <button className="dropzone" onClick={() => mediaInput.current?.click()}><Upload size={14}/><span>{dragging ? 'Thả tệp tại đây' : 'Thêm ảnh hoặc video'}</span></button>
           </div>
           <div className="sources-footer"><span><i className={'dot ' + (desktop ? 'connected' : '')}/>{desktop ? 'Thiết bị cục bộ' : 'Chế độ xem frontend'}</span><span>{windows.length + media.length} nguồn</span></div>
         </section>
         <section className="panel output">
-          <div className="panel-head"><div className="panel-title"><MonitorPlay size={18}/><h2>Máy chiếu</h2></div><span className="output-status"><i className={'dot ' + (projection.ready ? 'connected' : '')}/>{projection.ready ? (projection.kind === 'black' ? 'Màn hình đen' : 'Đang trình chiếu') : projection.active ? 'Đang mở đầu ra…' : 'Chưa trình chiếu'}</span></div>
+          <div className="panel-head"><div className="panel-title"><h2>Máy chiếu</h2></div><span className="output-status"><i className={'dot ' + (projection.ready ? 'connected' : '')}/>{projection.ready ? (projection.kind === 'black' ? 'Màn hình đen' : 'Đang trình chiếu') : projection.active ? 'Đang mở đầu ra…' : 'Chưa trình chiếu'}</span></div>
           <div className="preview-frame" ref={previewRef}>
-            {chosenMedia ? chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} controls preload="metadata" onError={() => setNotice('Không thể phát video đã chọn.')}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={38} strokeWidth={1.4}/> : <MonitorPlay size={42} strokeWidth={1.3}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn cửa sổ hoặc thêm ảnh, video từ bên trái'}</span>{chosenWindow && <small>Đã chọn cửa sổ · Chưa thu hình</small>}</div>}
+            {chosenMedia ? chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} controls preload="metadata" onError={() => setNotice('Không thể phát video đã chọn.')}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={28} strokeWidth={1.5}/> : <MonitorPlay size={28} strokeWidth={1.5}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn nội dung từ danh sách bên trái'}</span>{chosenWindow && <small>Đã chọn cửa sổ · Chưa thu hình</small>}</div>}
             {chosenMedia && <span className="preview-tag"><Eye size={12}/> Xem trước cục bộ</span>}
           </div>
           <div className="output-controls"><div className="output-caption"><strong title={outputName}>{outputName ?? 'Chưa có nội dung'}</strong><small>{chosenDisplay ? chosenDisplay.name + ' · ' + chosenDisplay.width + ' × ' + chosenDisplay.height : 'Chưa kết nối màn hình phụ'}</small></div><button className="subtle fit-control" disabled={!chosenMedia} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ ảnh xem trước">{fit === 'contain' ? 'Fit' : 'Fill'}</button><button className="icon-btn" aria-label="Xem trước toàn màn hình" title="Xem trước toàn màn hình điều khiển" disabled={!chosenMedia} onClick={() => { void previewRef.current?.requestFullscreen().catch(() => setNotice('Không mở được xem trước toàn màn hình.')); }}><Maximize size={17}/></button></div>
@@ -235,7 +235,7 @@ function App() {
             <button className="subtle" disabled={!projection.active || projectionBusy || !chosenDisplay} onClick={() => void startProjection('black')}>Màn hình đen</button>
             <button className="stop-projection" disabled={!projection.active || projectionBusy} onClick={() => void stopProjection()}>Dừng</button>
           </div>
-          <div className="output-note"><CircleAlert size={14}/> Pilot hỗ trợ chiếu ảnh và mẫu kiểm tra; chưa hỗ trợ thu hình cửa sổ/video.</div>
+          <div className="output-note"><CircleAlert size={14}/> Hiện hỗ trợ ảnh và mẫu kiểm tra; chưa hỗ trợ chiếu cửa sổ/video.</div>
         </section>
       </div>
       <Soundboard notify={setNotice}/>
@@ -253,3 +253,4 @@ function App() {
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode>{desktop && getCurrentWindow().label === 'projection' ? <ProjectionView/> : <App/>}</React.StrictMode>);
+
