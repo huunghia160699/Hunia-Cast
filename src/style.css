@@ -43,7 +43,7 @@ button:active:not(:disabled) { filter: brightness(.9); }
 
 /* Two docked panes with a single dividing line. */
 main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
-.workspace { display: grid; grid-template-columns: clamp(230px, 24%, 310px) minmax(0, 1fr); flex: 1; min-height: 260px; }
+.workspace { display: grid; grid-template-columns: clamp(260px, 28%, 400px) minmax(0, 1fr); flex: 1; min-height: 260px; }
 .panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--panel); }
 .sources { border-right: 1px solid var(--line); padding: 0 8px; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; min-height: 38px; gap: 8px; flex: none; }
@@ -55,24 +55,30 @@ main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: colu
 .search { display: flex; align-items: center; gap: 7px; height: 29px; padding: 0 8px; border: 1px solid #444; border-radius: 4px; background: #1c1c1c; color: var(--muted); flex: none; }
 .search input { outline: none; border: 0; min-width: 0; width: 100%; background: transparent; color: #eee; font-size: 12px; }
 .search:focus-within { border-color: var(--accent); }
-.source-list { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; padding: 3px 0; }
-.group-label { display: flex; justify-content: space-between; align-items: center; padding: 9px 5px 4px; color: var(--muted); font-size: 11px; }
+/* Image library is the primary source area; running apps are compact icons. */
+.media-section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.source-list { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; padding: 4px 3px; }
+.group-label { display: flex; justify-content: space-between; align-items: center; padding: 9px 4px 4px; color: var(--muted); font-size: 11px; flex: none; }
 .group-label span { color: #aaa; }
-.media-group { margin-top: 4px; border-top: 1px solid var(--line); }
-.source-row { display: flex; align-items: center; text-align: left; width: 100%; gap: 8px; padding: 4px 6px; min-height: 39px; background: transparent; border: 1px solid transparent; border-radius: 3px; min-width: 0; }
-.source-row:hover, .media-row:hover { background: #333; }
-.source-row.selected, .media-row.selected { background: #263f52; border-color: #365a75; }
-.app-icon { display: grid; place-items: center; width: 26px; height: 26px; flex: none; color: #a4a4a4; overflow: hidden; }
+.media-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); align-items: start; gap: 7px; }
+.media-tile { position: relative; min-width: 0; border: 1px solid #414141; border-radius: 4px; overflow: hidden; background: #2b2b2b; }
+.media-tile:hover { border-color: #777; }
+.media-tile.selected { border-color: var(--accent); background: #263f52; box-shadow: inset 0 0 0 1px var(--accent); }
+.media-tile:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+.media-select { display: flex; flex-direction: column; padding: 0; width: 100%; text-align: left; background: transparent; border: 0; color: inherit; min-width: 0; }
+.media-thumb { display: grid; place-items: center; position: relative; width: 100%; aspect-ratio: 16 / 9; background: #111; color: #aaa; overflow: hidden; }
+.media-thumb img { display: block; width: 100%; height: 100%; object-fit: contain; position: absolute; inset: 0; }
+.media-type { position: absolute; bottom: 4px; left: 5px; padding: 1px 4px; background: #292929; color: #ccc; font-size: 10px; }
+.media-name { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; padding: 5px 6px; }
+.remove-media { position: absolute; top: 3px; right: 3px; background: #202020e6; border-color: #555; color: #ddd; opacity: 0; }
+.media-tile:hover .remove-media, .media-tile:focus-within .remove-media { opacity: 1; }
+.applications-section { flex: none; border-top: 1px solid var(--line); padding-bottom: 6px; }
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, 36px); gap: 4px; max-height: 82px; overflow-y: auto; scrollbar-width: thin; padding: 3px; }
+.app-tile { display: grid; place-items: center; width: 36px; height: 36px; padding: 3px; background: transparent; border: 1px solid transparent; border-radius: 4px; }
+.app-tile:hover { background: #383838; }
+.app-tile.selected { background: #263f52; border-color: var(--accent); }
+.app-icon { display: grid; place-items: center; width: 26px; height: 26px; color: #aaa; overflow: hidden; }
 .app-icon img { width: 100%; height: 100%; object-fit: contain; }
-.app-icon svg { width: 18px; height: 18px; }
-.source-info { flex: 1; min-width: 0; display: grid; gap: 1px; }
-.source-info strong, .source-info small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.source-info strong { font-size: 12px; font-weight: 500; }
-.source-info small { font-size: 11px; color: var(--muted); }
-.source-row>svg { flex: none; }
-.media-row { display: flex; align-items: center; min-width: 0; border-radius: 3px; border: 1px solid transparent; }
-.media-row .source-row { flex: 1; }
-.remove-media { opacity: .7; }
 .empty-source { font-size: 12px; color: var(--muted); padding: 8px 5px; line-height: 1.5; }
 .dropzone { display: flex; align-items: center; justify-content: flex-start; gap: 7px; min-height: 30px; border: 1px dashed #4c4c4c; background: transparent; border-radius: 3px; color: #b8b8b8; padding: 5px 8px; margin-top: 5px; width: 100%; font-size: 12px; }
 .dropzone:hover, .drag-active .dropzone { border-color: var(--accent); color: var(--accent); background: #263540; }
@@ -83,8 +89,12 @@ main { flex: 1; min-height: 0; min-width: 0; display: flex; flex-direction: colu
 
 .output { padding: 0 10px 7px; background: #202020; }
 .output-status { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
-.preview-frame { position: relative; display: grid; place-items: center; flex: 1; min-height: 0; overflow: hidden; isolation: isolate; background: #0b0b0b; border: 1px solid #3b3b3b; }
-.preview-frame:fullscreen { border: 0; background: #000; }
+/* The stage measures available width AND height, keeping the output ratio
+   even in a short/wide control window or a portrait display. */
+.preview-stage { flex: 1; min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; background: #171717; }
+.preview-frame { position: relative; display: grid; place-items: center; width: min(100cqw, calc(100cqh * var(--preview-ratio))); aspect-ratio: var(--preview-ratio); overflow: hidden; isolation: isolate; background: #0b0b0b; outline: 1px solid #3b3b3b; }
+.preview-stage:fullscreen { width: 100vw; height: 100vh; background: #101010; }
+.preview-stage:fullscreen .preview-frame { outline: none; }
 .preview-empty { display: grid; justify-items: center; width: 100%; min-width: 0; gap: 6px; padding: 12px; text-align: center; color: #999; }
 .preview-icon { color: #777; display: grid; place-items: center; margin-bottom: 2px; }
 .preview-empty strong { font-size: 14px; font-weight: 500; color: #d1d1d1; max-width: 96%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -159,7 +169,7 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 .spin { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (max-width: 960px) {
-  .workspace { grid-template-columns: 230px minmax(0, 1fr); }
+  .workspace { grid-template-columns: 250px minmax(0, 1fr); }
   .sound-grid { grid-template-columns: repeat(auto-fill, minmax(117px, 120px)); }
   .audio-name { width: 115px; }
   .audio-transport { gap: 6px; }
@@ -168,7 +178,7 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 @media (max-height: 620px) {
   .topbar { height: 40px; }
   .panel-head { min-height: 32px; }
-  .source-row { min-height: 34px; padding-block: 2px; }
+  .app-grid { max-height: 42px; }
   .soundboard .panel-head { min-height: 29px; }
   .output-note { font-size: 10px; }
 }
@@ -179,3 +189,4 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 /* Keep the last audience frame fully opaque while the next image decodes. */
 .audience-layer { position: absolute; inset: 0; background: #000; }
 .audience-layer.pending { opacity: 0; pointer-events: none; }
+

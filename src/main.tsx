@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, Check, CircleAlert, ArrowDownToLine, X, Plus, Film, ChevronDown, Upload, Maximize, Eye, Trash2 } from 'lucide-react';
+import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, CircleAlert, ArrowDownToLine, X, Plus, Film, ChevronDown, Upload, Maximize, Eye, Trash2 } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ProjectionView } from './projection';
 import { Soundboard } from './soundboard';
@@ -149,6 +149,8 @@ function App() {
   const chosenWindow = windows.find(w => identity(w) === selectedWindow);
   const chosenDisplay = displays.find(d => d.id === selectedDisplay && !d.primary);
   const chosenMedia = media.find(m => m.id === selectedMedia);
+  const previewRatio = chosenDisplay && chosenDisplay.width > 0 && chosenDisplay.height > 0
+    ? chosenDisplay.width / chosenDisplay.height : 16 / 9;
   const filteredMedia = media.filter(m => m.name.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
   const outputName = chosenMedia?.name ?? chosenWindow?.title;
   function addMedia(files: FileList | File[]) {
@@ -213,20 +215,45 @@ function App() {
           <div className="panel-head"><div className="panel-title"><h2>Nguồn trình chiếu</h2></div><button className="icon-btn add-source" title="Thêm ảnh hoặc video" aria-label="Thêm ảnh hoặc video" onClick={() => mediaInput.current?.click()}><Plus size={16}/></button></div>
           <input hidden ref={mediaInput} type="file" multiple accept="image/*,video/*,.mkv,.mov" onChange={e => { if (e.target.files) addMedia(e.target.files); e.target.value = ''; }}/>
           <div className="search"><Search size={16}/><input aria-label="Tìm nguồn" placeholder="Tìm ứng dụng hoặc nội dung" value={query} onChange={e => setQuery(e.target.value)}/>{query && <button className="icon-btn" aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={14}/></button>}</div>
-          <div className="source-list">
+          <div className="media-section">
+            <div className="group-label">Ảnh và video <span>{filteredMedia.length}</span></div>
+            <div className="source-list">
+              <div className="media-grid">
+                {filteredMedia.map(m => <div className={'media-tile' + (m.id === selectedMedia ? ' selected' : '')} key={m.id}>
+                  <button className="media-select" aria-pressed={m.id === selectedMedia} aria-label={'Chọn ' + m.name} title={m.name} onClick={() => { setSelectedMedia(m.id); setSelectedWindow(''); }}>
+                    <span className="media-thumb">
+                      {m.type === 'image' ? <img src={m.url} alt="" loading="lazy" decoding="async"/> : <Film size={28}/>}
+                      {m.type === 'video' && <span className="media-type">Video</span>}
+                    </span>
+                    <span className="media-name">{m.name}</span>
+                  </button>
+                  <button className="icon-btn remove-media" title="Xóa nguồn" aria-label={'Xóa ' + m.name} onClick={() => removeMedia(m.id)}><Trash2 size={14}/></button>
+                </div>)}
+              </div>
+              {query && !filteredMedia.length && <div className="empty-source">Không có ảnh hoặc video phù hợp.</div>}
+              <button className="dropzone" onClick={() => mediaInput.current?.click()}><Upload size={14}/><span>{dragging ? 'Thả tệp tại đây' : 'Thêm ảnh hoặc video'}</span></button>
+            </div>
+          </div>
+          <div className="applications-section">
             <div className="group-label">Ứng dụng đang mở <span>{filtered.length}</span></div>
-            {filtered.length ? filtered.map(w => <button key={identity(w)} className={'source-row ' + (identity(w) === selectedWindow ? 'selected' : '')} onClick={() => { setSelectedWindow(identity(w)); setSelectedMedia(''); }}><span className="app-icon">{icons[identity(w)] ? <img src={icons[identity(w)]!} alt=""/> : <WindowIcon size={20}/>}</span><span className="source-info"><strong title={w.title}>{w.title}</strong><small>{w.appName}{w.minimized ? ' · Thu nhỏ' : ''}</small></span>{identity(w) === selectedWindow && <Check size={16} className="accent"/>}</button>) : <div className="empty-source">{!desktop ? 'Mở Hunia Cast trên Windows để xem ứng dụng.' : refreshing ? 'Đang nhận diện ứng dụng…' : query ? 'Không có kết quả.' : 'Chưa có cửa sổ ứng dụng.'}</div>}
-            <div className="group-label media-group">Ảnh và video <span>{filteredMedia.length}</span></div>
-            {filteredMedia.map(m => <div className={'media-row ' + (m.id === selectedMedia ? 'selected' : '')} key={m.id}><button className="source-row" onClick={() => { setSelectedMedia(m.id); setSelectedWindow(''); }}><span className="app-icon">{m.type === 'image' ? <img src={m.url} alt=""/> : <Film size={20}/>}</span><span className="source-info"><strong title={m.name}>{m.name}</strong><small>{m.type === 'image' ? 'Hình ảnh' : 'Video'}</small></span>{m.id === selectedMedia && <Check size={15} className="accent"/>}</button><button className="icon-btn remove-media" title="Xóa nguồn" aria-label={'Xóa ' + m.name} onClick={() => removeMedia(m.id)}><Trash2 size={15}/></button></div>)}
-            <button className="dropzone" onClick={() => mediaInput.current?.click()}><Upload size={14}/><span>{dragging ? 'Thả tệp tại đây' : 'Thêm ảnh hoặc video'}</span></button>
+            {filtered.length ? <div className="app-grid" aria-label="Danh sách cửa sổ đang mở">
+              {filtered.map(w => <button key={identity(w)} className={'app-tile' + (identity(w) === selectedWindow ? ' selected' : '')}
+                aria-pressed={identity(w) === selectedWindow} aria-label={w.title + ' · ' + w.appName + (w.minimized ? ' · Thu nhỏ' : '')}
+                title={w.title + ' · ' + w.appName + (w.minimized ? ' · Thu nhỏ' : '')}
+                onClick={() => { setSelectedWindow(identity(w)); setSelectedMedia(''); }}>
+                <span className="app-icon">{icons[identity(w)] ? <img src={icons[identity(w)]!} alt=""/> : <WindowIcon size={22}/>}</span>
+              </button>)}
+            </div> : <div className="empty-source">{!desktop ? 'Mở Hunia Cast trên Windows để xem ứng dụng.' : refreshing ? 'Đang nhận diện ứng dụng…' : query ? 'Không có kết quả.' : 'Chưa có cửa sổ ứng dụng.'}</div>}
           </div>
           <div className="sources-footer"><span><i className={'dot ' + (desktop ? 'connected' : '')}/>{desktop ? 'Thiết bị cục bộ' : 'Chế độ xem frontend'}</span><span>{windows.length + media.length} nguồn</span></div>
         </section>
         <section className="panel output">
           <div className="panel-head"><div className="panel-title"><h2>Máy chiếu</h2></div><span className="output-status"><i className={'dot ' + (projection.ready ? 'connected' : '')}/>{projection.ready ? (projection.kind === 'black' ? 'Màn hình đen' : 'Đang trình chiếu') : projection.active ? 'Đang mở đầu ra…' : 'Chưa trình chiếu'}</span></div>
-          <div className="preview-frame" ref={previewRef}>
+          <div className="preview-stage" ref={previewRef} style={{ '--preview-ratio': previewRatio } as React.CSSProperties}>
+            <div className="preview-frame">
             {chosenMedia ? chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} controls preload="metadata" onError={() => setNotice('Không thể phát video đã chọn.')}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={28} strokeWidth={1.5}/> : <MonitorPlay size={28} strokeWidth={1.5}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn nội dung từ danh sách bên trái'}</span>{chosenWindow && <small>Đã chọn cửa sổ · Chưa thu hình</small>}</div>}
             {chosenMedia && <span className="preview-tag"><Eye size={12}/> Xem trước cục bộ</span>}
+            </div>
           </div>
           <div className="output-controls"><div className="output-caption"><strong title={outputName}>{outputName ?? 'Chưa có nội dung'}</strong><small>{chosenDisplay ? chosenDisplay.name + ' · ' + chosenDisplay.width + ' × ' + chosenDisplay.height : 'Chưa kết nối màn hình phụ'}</small></div><button className="subtle fit-control" disabled={!chosenMedia} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ ảnh xem trước">{fit === 'contain' ? 'Fit' : 'Fill'}</button><button className="icon-btn" aria-label="Xem trước toàn màn hình" title="Xem trước toàn màn hình điều khiển" disabled={!chosenMedia} onClick={() => { void previewRef.current?.requestFullscreen().catch(() => setNotice('Không mở được xem trước toàn màn hình.')); }}><Maximize size={17}/></button></div>
           <div className="projection-toolbar">
@@ -253,4 +280,5 @@ function App() {
   </div>;
 }
 createRoot(document.getElementById('root')!).render(<React.StrictMode>{desktop && getCurrentWindow().label === 'projection' ? <ProjectionView/> : <App/>}</React.StrictMode>);
+
 

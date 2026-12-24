@@ -73,3 +73,25 @@ test('same-display source changes reuse fullscreen output and stage the next ima
   assert.match(view, /native\.projectionRejected/);
   assert.match(view, /prev\.pending\?\.revision === data\.revision/);
 });
+
+
+test('image gallery has larger previews and open windows are compact icon buttons', () => {
+  const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url),'utf8');
+  assert.match(ui, /className="media-grid"/);
+  assert.match(ui, /className="app-grid"/);
+  assert.match(ui, /aria-pressed=\{identity\(w\) === selectedWindow\}/);
+  assert.match(css, /\.media-thumb \{[^}]*aspect-ratio: 16 \/ 9/);
+  assert.match(css, /\.app-tile \{[^}]*width: 36px/);
+});
+
+test('preview canvas follows selected display aspect ratio within both available dimensions', () => {
+  const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  const css = readFileSync(new URL('../src/style.css', import.meta.url),'utf8');
+  assert.match(ui, /chosenDisplay\.width \/ chosenDisplay\.height/);
+  assert.match(ui, /'--preview-ratio': previewRatio/);
+  assert.match(css, /container-type: size/);
+  assert.match(css, /width: min\(100cqw, calc\(100cqh \* var\(--preview-ratio\)\)\)/);
+  assert.match(css, /aspect-ratio: var\(--preview-ratio\)/);
+  assert.match(ui, /className="preview-stage" ref=\{previewRef\}/);
+});
