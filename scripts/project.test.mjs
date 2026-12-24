@@ -215,7 +215,7 @@ test('PowerPoint is a dedicated local COM source with native monitor placement a
   assert.match(controls,/ppt-notes/);
 });
 
-test('PowerPoint recovers stale COM decks, recognizes nested slideshow windows and falls back to safe stills', () => {
+test('PowerPoint recovers stale COM decks, rejects editor roots and falls back to safe stills', () => {
   const worker = readFileSync(new URL('../src-tauri/src/powerpoint.ps1', import.meta.url),'utf8');
   const backend = readFileSync(new URL('../src-tauri/src/powerpoint.rs', import.meta.url),'utf8');
   const projection = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
@@ -224,14 +224,29 @@ test('PowerPoint recovers stale COM decks, recognizes nested slideshow windows a
   assert.match(worker,/Close-Deck \$oldId/);
   assert.match(worker,/\$slideIndex = \[int\]\$q.index/);
   assert.match(worker,/\$slideCount = \[int\]\$p.Slides.Count/);
-  assert.match(backend,/EnumChildWindows/);
+  assert.doesNotMatch(backend,/EnumChildWindows/);
   assert.match(backend,/GetAncestor/);
   assert.match(backend,/visible.contains\(&hint\)/);
-  assert.match(backend,/slideshow_window\(\*h,deck\)/);
+  assert.match(backend,/slideshow_window\(\*h\)/);
   assert.match(backend,/mode:"static"/);
   assert.match(projection,/pub fn ppt_static_frame/);
   assert.match(projection,/p.revision != revision \|\| !p.ready/);
   assert.match(view,/latest.current===payload.revision/);
   assert.match(controls,/setError\(''\)/);
   assert.match(controls,/Slide tĩnh/);
+});
+
+ test('PPT default is isolated from Office and native slide loss recovers without hiding output', () => {
+  const backend = readFileSync(new URL('../src-tauri/src/powerpoint.rs', import.meta.url),'utf8');
+  const projection = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
+  const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  assert.match(ui,/pptNative = false/);
+  assert.match(ui,/startProjection\('ppt',true\)/);
+  assert.match(backend,/if !native_show[\s\S]*?return Ok\(\(\)\);[\s\S]*?"op":"start"/);
+  assert.match(backend,/root\(hwnd\)==hwnd && screen_class\(hwnd\) && powerpoint\(hwnd\)/);
+  assert.match(backend,/visible.contains\(&hint\) && slideshow_window\(hint\)/);
+  assert.match(backend,/!still_same\(a\) \|\| unsafe \{ IsWindowVisible/);
+  assert.match(backend,/recover_static\(&app,&mut store,fallback/);
+  assert.match(backend,/platform::cover\(&app\)/);
+  assert.doesNotMatch(projection,/check_target[\s\S]{0,160}powerpoint::stop/);
 });

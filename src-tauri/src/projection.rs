@@ -16,6 +16,8 @@ pub struct Frame {
     slide: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ppt_image: Option<String>,
+    #[serde(default)]
+    ppt_native: bool,
 }
 impl Frame {
     fn validate(&self) -> Result<(), String> {
@@ -273,7 +275,7 @@ pub async fn projection_ready(app: AppHandle, window: WebviewWindow, revision: u
             if let Some(old) = old_ppt { crate::powerpoint::stop(&handle, Some(old)); }
             if frame.kind != "ppt" || !is_current(&handle, revision) { return Ok(()); }
             let (pos, size) = monitor_bounds(&handle, &output_id)?;
-            crate::powerpoint::start(&handle, frame.data_url.as_deref().ok_or("Missing PowerPoint")?, revision, frame.slide.unwrap_or(1), pos, size)?;
+            crate::powerpoint::start(&handle, frame.data_url.as_deref().ok_or("Missing PowerPoint")?, revision, frame.slide.unwrap_or(1), pos, size, frame.ppt_native)?;
             if !is_current(&handle, revision) { crate::powerpoint::stop(&handle, Some(revision)); }
             Ok::<(), String>(())
         }).await.map_err(|e| e.to_string())?;
@@ -322,14 +324,9 @@ pub fn projection_status(app: AppHandle, window: WebviewWindow) -> Result<Status
     if kind.as_deref() == Some("ppt") {
         if let Ok((pos,size)) = monitor_bounds(&app,&id) {
             if !crate::powerpoint::check_target(&app,pos,size) {
-                crate::powerpoint::stop(&app,None);
-                let state = lock(&app);
-                if let Ok(mut p) = state.lock() {
-                    if p.revision == revision {
-                        if let Some(f) = p.presented.as_mut() { f.frame.kind = "black".into(); f.frame.data_url = None; }
-                    }
-                };
-                return Ok(Status { active: true, ready, display_id: Some(id), kind: Some("black".into()), error: Some("PowerPoint đã rời màn hình phụ; đã ẩn trình chiếu.".into()), ..Status::default() });
+                // The PPT poll recovers the current slide; never clear the audience
+                // surface or expose Office while that recovery is in progress.
+                return Ok(Status { active: true, ready, display_id: Some(id), kind, error, video, video_url });
             }
         }
     }
@@ -397,13 +394,13 @@ mod tests {
 
     #[test]
     fn validates_local_images_video_tokens_and_test_frames() {
-        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None, slide: None, ppt_image: None };
+        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None, slide: None, ppt_image: None, ppt_native: false };
         assert!(valid.validate().is_ok());
         let remote = Frame { data_url: Some("https://example.com/a.png".into()), ..valid.clone() };
         assert!(remote.validate().is_err());
         let svg = Frame { data_url: Some("data:image/svg+xml;base64,AAAA".into()), ..valid.clone() };
         assert!(svg.validate().is_err());
-        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None, slide: None, ppt_image: None };
+        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None, slide: None, ppt_image: None, ppt_native: false };
         assert!(test.validate().is_ok());
         assert!(Frame { kind:"video".into(), ..test.clone() }.validate().is_err());
         assert!(Frame { kind:"video".into(), data_url: Some("f467b0d2-5b97-4d06-a099-27221b17ee12".into()), ..test }.validate().is_ok());

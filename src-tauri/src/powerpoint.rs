@@ -14,7 +14,7 @@ struct Store {
     active: Option<Active>,
 }
 #[derive(Clone)]
-struct Active { id: String, revision: u64, hwnd: usize, pid: u32, index: u32, count: u32 }
+struct Active { id: String, revision: u64, hwnd: usize, pid: u32, index: u32, count: u32, pos: PhysicalPosition<i32>, size: PhysicalSize<u32> }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PptSource { pub id: String, pub name: String, pub url: String }
@@ -58,7 +58,7 @@ fn request(store: &mut Store, q: Value) -> Result<Value, String> {
     if store.worker.is_none() { store.worker = Some(platform::Worker::new()?); }
     let result = store.worker.as_mut().unwrap().request(q);
     if store.worker.as_ref().is_some_and(|w| w.broken) {
-        if let Some(active) = store.active.take() { platform::hide(&active); }
+        if let Some(active) = store.active.as_ref() { platform::hide(active); }
         store.worker.take();
     }
     result
@@ -66,6 +66,22 @@ fn request(store: &mut Store, q: Value) -> Result<Value, String> {
 #[cfg(not(windows))]
 fn request(_: &mut Store, _: Value) -> Result<Value, String> { Err("PowerPoint yêu cầu Windows và Microsoft PowerPoint desktop.".into()) }
 
+// Keep the dedicated audience surface above Office when the native show is lost.
+#[cfg(windows)]
+fn recover_static(app: &AppHandle, store: &mut Store, mut active: Active, reason: &str) -> Result<PptStatus,String> {
+    if !crate::projection::is_current(app,active.revision) { return Ok(PptStatus::default()); }
+    platform::cover(app);
+    if active.hwnd != 0 { platform::hide(&active); }
+    if store.worker.is_some() { let _ = request(store,json!({"op":"stop"})); }
+    let path = source(store,&active.id)?;
+    let data = request(store,json!({"op":"slide","id":active.id,"path":path,"index":active.index,"width":1920}))?;
+    crate::projection::ppt_static_frame(app,active.revision,data["url"].as_str().ok_or("Không đọc được slide.")?,
+        Some(format!("Đã chuyển sang slide tĩnh để giữ màn chiếu an toàn. {reason}")))?;
+    active.hwnd = 0; active.pid = 0;
+    let status = PptStatus { active:true,id:active.id.clone(),index:active.index,mode:"static".into() };
+    store.active = Some(active);
+    Ok(status)
+}
 #[tauri::command]
 pub async fn ppt_pick(app: AppHandle, window: WebviewWindow, id: String) -> Result<Option<PptSource>, String> {
     require(&window)?;
@@ -96,7 +112,16 @@ pub async fn ppt_slide(app: AppHandle, window: WebviewWindow, id: String, index:
         let state = app.state::<PptStore>();
         let mut store = state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
         let path = source(&store,&id)?;
-        request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":if thumbnail {320} else {1280}}))
+        let result = request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":if thumbnail {320} else {1280}}));
+        #[cfg(windows)]
+        if let Some(a) = store.active.as_ref() {
+            if crate::projection::is_current(&app,a.revision) {
+                if a.hwnd == 0 { platform::cover(&app); }
+                else if platform::valid_target(a,a.pos,a.size) { platform::raise(a); }
+                else { platform::cover(&app); }
+            }
+        }
+        result
     }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
@@ -107,9 +132,24 @@ pub async fn ppt_status(app: AppHandle, window: WebviewWindow) -> Result<PptStat
         let mut store = state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
         let Some(active) = store.active.clone() else { return Ok(PptStatus::default()); };
         if active.hwnd == 0 { return Ok(PptStatus { active:true, id:active.id, index:active.index, mode:"static".into() }); }
-        let mut status: PptStatus = serde_json::from_value(request(&mut store,json!({"op":"state"}))?).map_err(|e| e.to_string())?;
-        status.mode = "native".into();
-        Ok(status)
+        #[cfg(windows)]
+        {
+            if !platform::valid_target(&active,active.pos,active.size) {
+                return recover_static(&app,&mut store,active,"Cửa sổ Slide Show không còn hợp lệ.");
+            }
+            let status = request(&mut store,json!({"op":"state"})).and_then(|v| serde_json::from_value::<PptStatus>(v).map_err(|e|e.to_string()));
+            match status {
+                Ok(mut status) if status.active && status.id == active.id && status.index > 0 && status.index <= active.count && platform::valid_target(&active,active.pos,active.size) => {
+                    if let Some(a) = store.active.as_mut() { a.index = status.index; }
+                    platform::raise(&active);
+                    status.mode = "native".into();
+                    Ok(status)
+                }
+                _ => recover_static(&app,&mut store,active,"PowerPoint đã mất phiên Slide Show."),
+            }
+        }
+        #[cfg(not(windows))]
+        { Ok(PptStatus::default()) }
     }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
@@ -124,13 +164,34 @@ pub async fn ppt_navigate(app: AppHandle, window: WebviewWindow, id: String, act
             let index = match action.as_str() { "next" => active.index.saturating_add(1), "previous" => active.index.saturating_sub(1), _ => index.unwrap_or(active.index) }.clamp(1,active.count.max(1));
             let path = source(&store,&id)?;
             let data = request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":1920}))?;
+            #[cfg(windows)]
+            if crate::projection::is_current(&app,active.revision) { platform::cover(&app); }
             crate::projection::ppt_static_frame(&app,active.revision,data["url"].as_str().ok_or("Không đọc được slide.")?,None)?;
             if let Some(a) = store.active.as_mut() { a.index = index; }
             return Ok(PptStatus { active:true,id,index,mode:"static".into() });
         }
-        let mut status: PptStatus = serde_json::from_value(request(&mut store,json!({"op":"navigate","id":id,"action":action,"index":index}))?).map_err(|e| e.to_string())?;
-        status.mode = "native".into();
-        Ok(status)
+        #[cfg(windows)]
+        {
+            let status = if platform::valid_target(&active,active.pos,active.size) {
+                request(&mut store,json!({"op":"navigate","id":id,"action":action,"index":index}))
+                    .and_then(|v| serde_json::from_value::<PptStatus>(v).map_err(|e|e.to_string()))
+            } else { Err("Slide Show không còn hợp lệ.".into()) };
+            match status {
+                Ok(mut status) if status.active && status.id == id && status.index > 0 && status.index <= active.count && platform::valid_target(&active,active.pos,active.size) => {
+                    if let Some(a) = store.active.as_mut() { a.index = status.index; }
+                    platform::raise(&active);
+                    status.mode = "native".into();
+                    Ok(status)
+                }
+                _ => {
+                    let mut fallback = active;
+                    fallback.index = match action.as_str() { "next" => fallback.index.saturating_add(1), "previous" => fallback.index.saturating_sub(1), _ => index.unwrap_or(fallback.index) }.clamp(1,fallback.count.max(1));
+                    recover_static(&app,&mut store,fallback,"Slide Show bị gián đoạn khi chuyển slide.")
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        { Ok(PptStatus::default()) }
     }).await.map_err(|e| e.to_string())?
 }
 pub fn stop(app: &AppHandle, revision: Option<u64>) {
@@ -143,9 +204,9 @@ pub fn stop(app: &AppHandle, revision: Option<u64>) {
         }
     };
 }
-pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> Result<(), String> {
+pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: PhysicalPosition<i32>, size: PhysicalSize<u32>, native_show: bool) -> Result<(), String> {
     #[cfg(not(windows))]
-    { let _ = (app,id,revision,index,pos,size); Err("PowerPoint yêu cầu Windows.".into()) }
+    { let _ = (app,id,revision,index,pos,size,native_show); Err("PowerPoint yêu cầu Windows.".into()) }
     #[cfg(windows)]
     {
         if !crate::projection::is_current(app, revision) { return Ok(()); }
@@ -155,13 +216,21 @@ pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: Physical
         let count = request(&mut store,json!({"op":"info","id":id,"path":path}))?["count"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
         if count == 0 { return Err("PowerPoint không có slide.".into()); }
         let index = index.clamp(1,count);
+        // Default: render slides into our own fullscreen surface; do not launch Office Slide Show.
+        let backup = request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":1920}))?;
+        crate::projection::ppt_static_frame(app,revision,backup["url"].as_str().ok_or("Không đọc được slide.")?,None)?;
+        if !native_show {
+            platform::cover(app);
+            store.active = Some(Active { id:id.into(),revision,hwnd:0,pid:0,index,count,pos,size });
+            return Ok(());
+        }
         let before = platform::show_windows();
         let result: Result<(), String> = (|| {
             let reply = request(&mut store,json!({"op":"start","id":id,"path":path,"index":index.max(1)}))?;
             let hint = reply["hwnd"].as_i64().unwrap_or(0) as usize;
             let (hwnd,pid) = platform::new_show(&before,hint,reply["name"].as_str().unwrap_or(""))?;
             if !crate::projection::is_current(app, revision) { return Err("Phiên trình chiếu đã thay đổi.".into()); }
-            let active = Active { id:id.into(),revision,hwnd,pid,index,count };
+            let active = Active { id:id.into(),revision,hwnd,pid,index,count,pos,size };
             if let Err(e) = platform::place(&active,pos,size) { platform::hide(&active); return Err(e); }
             store.active = Some(active);
             // PowerPoint may activate the slide window during Run. Return
@@ -172,11 +241,11 @@ pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: Physical
         if let Err(reason) = result {
             if store.worker.is_some() { let _ = request(&mut store,json!({"op":"stop"})); }
             if !crate::projection::is_current(app, revision) { return Ok(()); }
-            // Fail closed to PowerPoint-rendered stills, not arbitrary windows or desktop capture.
-            let data = request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":1920}))?;
-            crate::projection::ppt_static_frame(app,revision,data["url"].as_str().ok_or("Không đọc được slide.")?,
+            // The initial backup is already on the audience surface.
+            platform::cover(app);
+            crate::projection::ppt_static_frame(app,revision,backup["url"].as_str().ok_or("Không đọc được slide.")?,
                 Some(format!("Đang chiếu slide tĩnh (không animation/video nhúng). {reason}")))?;
-            store.active = Some(Active { id:id.into(),revision,hwnd:0,pid:0,index,count });
+            store.active = Some(Active { id:id.into(),revision,hwnd:0,pid:0,index,count,pos,size });
             return Ok(());
         }
         Ok(())
@@ -187,7 +256,10 @@ pub fn check_target(app: &AppHandle, pos: PhysicalPosition<i32>, size: PhysicalS
     {
         let state = app.state::<PptStore>();
         let Ok(store) = state.0.try_lock() else { return true; };
-        if let Some(a) = &store.active { return a.hwnd == 0 || platform::valid_target(a,pos,size); }
+        if let Some(a) = &store.active {
+            if a.hwnd == 0 { if crate::projection::is_current(app,a.revision) { platform::cover(app); } return true; }
+            if !platform::valid_target(a,pos,size) { platform::cover(app); return false; }
+        }
     }
     let _ = (app,pos,size);
     true
@@ -199,9 +271,9 @@ mod platform {
     use std::{io::{BufRead, BufReader, Write}, os::windows::process::CommandExt,
         process::{Child, ChildStdin, Command, Stdio}, sync::mpsc, thread, time::Duration};
     use windows_sys::Win32::{Foundation::{BOOL, HWND, LPARAM, RECT},
-        UI::WindowsAndMessaging::{EnumWindows, EnumChildWindows, GetAncestor, GetForegroundWindow, GetClassNameW, GetWindowTextW, IsWindowVisible, GA_ROOT, GetWindowThreadProcessId, GetWindowRect, GetWindowLongPtrW,
+        UI::WindowsAndMessaging::{EnumWindows, GetAncestor, GetForegroundWindow, GetClassNameW, GetWindowTextW, IsWindowVisible, GA_ROOT, GetWindowThreadProcessId, GetWindowRect, GetWindowLongPtrW,
             SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, IsWindow, HWND_TOPMOST, GWL_STYLE, WS_CAPTION, WS_THICKFRAME,
-            WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX, WS_POPUP, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_HIDEWINDOW, SWP_SHOWWINDOW, SW_HIDE}};
+            WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX, WS_POPUP, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_HIDEWINDOW, SWP_SHOWWINDOW, SW_HIDE}};
     pub struct Worker { pub broken: bool, child: Child, input: Option<ChildStdin>, output: mpsc::Receiver<String> }
     impl Worker {
         pub fn new() -> Result<Self,String> {
@@ -264,23 +336,9 @@ mod platform {
         String::from_utf16_lossy(&buf[..n.max(0) as usize])
     }
     fn screen_class(hwnd:usize)->bool { class_name(hwnd).eq_ignore_ascii_case("screenClass") }
-    unsafe extern "system" fn has_screen_child(hwnd:HWND,data:LPARAM)->BOOL {
-        if screen_class(hwnd as usize) {
-            *(data as *mut bool)=true;
-            return 0;
-        }
-        1
-    }
-    fn slideshow_window(hwnd:usize,deck:&str)->bool {
-        if screen_class(hwnd) { return true; }
-        let mut child=false;
-        unsafe { EnumChildWindows(hwnd as HWND,Some(has_screen_child),(&mut child as *mut bool) as LPARAM); }
-        if child { return true; }
-        let title=title(hwnd).to_lowercase();
-        let deck=deck.to_lowercase();
-        // Localized titles are only a secondary signal and must identify our deck.
-        !deck.is_empty() && title.contains(&deck) && ["slide show","slideshow","trình chiếu","diaporama","bildschirmpräsentation"].iter().any(|s|title.contains(*s))
-    }
+    // Never promote an Office editor root (PPTFrameClass), even when it contains
+    // a screenClass child or COM supplies its HWND. Only a standalone slide window.
+    fn slideshow_window(hwnd:usize)->bool { root(hwnd)==hwnd && screen_class(hwnd) && powerpoint(hwnd) }
     unsafe extern "system" fn enumerate(hwnd:HWND, data:LPARAM) -> BOOL {
         if IsWindowVisible(hwnd)!=0 {
             (&mut *(data as *mut Vec<usize>)).push(hwnd as usize);
@@ -302,8 +360,8 @@ mod platform {
             let visible=show_windows();
             // COM's explicit HWND is authoritative, but never move a previously
             // visible window or a process that is not PowerPoint.
-            if hint != 0 && !before.contains(&hint) && visible.contains(&hint) { return Ok((hint,pid(hint))); }
-            let candidates:Vec<_>=visible.into_iter().filter(|h|!before.contains(h) && slideshow_window(*h,deck)).collect();
+            if hint != 0 && !before.contains(&hint) && visible.contains(&hint) && slideshow_window(hint) { return Ok((hint,pid(hint))); }
+            let candidates:Vec<_>=visible.into_iter().filter(|h|!before.contains(h) && slideshow_window(*h)).collect();
             if candidates.len()==1 { return Ok((candidates[0],pid(candidates[0]))); }
             if candidates.len()>1 {
                 let foreground=root(unsafe { GetForegroundWindow() as usize });
@@ -315,10 +373,23 @@ mod platform {
         }
         Err("Không nhận diện được cửa sổ Slide Show riêng của PowerPoint.".into())
     }
-    fn still_same(a:&Active)->bool { unsafe { IsWindow(a.hwnd as HWND)!=0 && pid(a.hwnd)==a.pid } }
+    fn still_same(a:&Active)->bool { unsafe { IsWindow(a.hwnd as HWND)!=0 && pid(a.hwnd)==a.pid && slideshow_window(a.hwnd) } }
+    pub fn cover(app:&AppHandle) {
+        if let Some(out) = app.get_webview_window("projection") {
+            if let Ok(hwnd) = out.hwnd() {
+                unsafe { SetWindowPos(hwnd.0 as HWND,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE); }
+            }
+        }
+    }
+    pub fn raise(a:&Active) {
+        if still_same(a) { unsafe { SetWindowPos(a.hwnd as HWND,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE); } }
+    }
     pub fn hide(a:&Active) { if still_same(a) { unsafe { ShowWindowAsync(a.hwnd as HWND,SW_HIDE); } } }
     pub fn valid_target(a:&Active,pos:PhysicalPosition<i32>,size:PhysicalSize<u32>)->bool {
-        if !still_same(a) { return true; } // the black Tauri backing remains visible at slideshow end
+        if !still_same(a) || unsafe { IsWindowVisible(a.hwnd as HWND)==0 } { return false; }
+        matches_rect(a,pos,size)
+    }
+    fn matches_rect(a:&Active,pos:PhysicalPosition<i32>,size:PhysicalSize<u32>)->bool {
         let mut r:RECT=unsafe { std::mem::zeroed() };
         (unsafe { GetWindowRect(a.hwnd as HWND,&mut r) != 0 }) &&
             (r.left-pos.x).abs()<=2 && (r.top-pos.y).abs()<=2 &&
@@ -336,7 +407,7 @@ mod platform {
                 SWP_FRAMECHANGED|SWP_NOACTIVATE|SWP_HIDEWINDOW)==0 { return Err("Không đặt được cửa sổ PowerPoint lên máy chiếu.".into()); }
         }
         for _ in 0..20 {
-            if valid_target(a,pos,size) && still_same(a) {
+            if matches_rect(a,pos,size) && still_same(a) {
                 if unsafe { SetWindowPos(hwnd,HWND_TOPMOST,pos.x,pos.y,size.width as i32,size.height as i32,SWP_NOACTIVATE|SWP_SHOWWINDOW) } != 0 { return Ok(()); }
                 break;
             }

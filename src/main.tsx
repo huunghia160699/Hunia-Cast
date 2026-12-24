@@ -334,7 +334,7 @@ function App() {
     if (items.length) { setMedia(prev => [...prev, ...items]); setSelectedMedia(items[0].id); setSelectedWindow(''); }
     if (items.length !== files.length) setNotice('Chọn ảnh, hoặc kéo video từ File Explorer vào ứng dụng.');
   }
-  async function startProjection(kind: ProjectionFrame['kind']) {
+  async function startProjection(kind: ProjectionFrame['kind'], pptNative = false) {
     if (!chosenDisplay || projectionBusy) return;
     setProjectionBusy(true);
     setNotice('');
@@ -367,7 +367,7 @@ function App() {
         previewVideoRef.current?.pause();
         dataUrl = chosenMedia.id;
       }
-      await native.projectionStart(chosenDisplay.id, { kind, dataUrl, fit, volume: kind === 'video' ? videoVolume / 100 : undefined, slide: kind === 'ppt' ? ppt.index : undefined });
+      await native.projectionStart(chosenDisplay.id, { kind, dataUrl, fit, volume: kind === 'video' ? videoVolume / 100 : undefined, slide: kind === 'ppt' ? ppt.index : undefined, pptNative: kind === 'ppt' && pptNative });
       const status = await native.projectionStatus();
       setProjection(status);
       if (status.error) setNotice(status.error);
@@ -442,6 +442,7 @@ function App() {
           </div>
           <div className="projection-toolbar">
             <button className="primary" disabled={!desktop || !chosenDisplay || (!chosenMedia && (!captureToken || !windowCaptureReady)) || (chosenMedia?.type === 'ppt' && (!ppt.count || ppt.index < 1 || ppt.index > ppt.count)) || projectionBusy} onClick={() => void startProjection(chosenWindow ? 'window' : chosenMedia?.type === 'ppt' ? 'ppt' : chosenMedia?.type === 'video' ? 'video' : 'image')}><MonitorPlay size={16}/> {chosenWindow ? 'Chiếu ứng dụng' : chosenMedia?.type === 'ppt' ? 'Chiếu PPT' : chosenMedia?.type === 'video' ? 'Chiếu video' : 'Chiếu ảnh'}</button>
+            {chosenMedia?.type === 'ppt' && <button className="subtle" title="Thử nghiệm Slide Show gốc có animation; tự chuyển về slide tĩnh nếu không ổn định" disabled={!desktop || !chosenDisplay || !ppt.count || projectionBusy} onClick={() => void startProjection('ppt',true)}>Hiệu ứng</button>}
             <button className="subtle" disabled={!desktop || !chosenDisplay || projectionBusy} onClick={() => void startProjection('test')}>Kiểm tra</button>
             <button className="subtle" disabled={!projection.active || projectionBusy || !chosenDisplay} onClick={() => void startProjection('black')}>Màn hình đen</button>
             <button className="stop-projection" disabled={!projection.active || projectionBusy} onClick={() => void stopProjection()}>Dừng</button>
