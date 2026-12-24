@@ -236,12 +236,12 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   assert.match(controls,/Slide tĩnh/);
 });
 
- test('PPT default is isolated from Office and native slide loss recovers without hiding output', () => {
+ test('PPT defaults to native effects and native slide loss recovers without hiding output', () => {
   const backend = readFileSync(new URL('../src-tauri/src/powerpoint.rs', import.meta.url),'utf8');
   const projection = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
   const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
-  assert.match(ui,/pptNative = false/);
-  assert.match(ui,/startProjection\('ppt',true\)/);
+  assert.match(ui,/pptNative = true/);
+  assert.match(ui,/startProjection\('ppt',false\)/);
   assert.match(backend,/if !native_show[\s\S]*?return Ok\(\(\)\);[\s\S]*?"op":"start"/);
   assert.match(backend,/root\(hwnd\)==hwnd && screen_class\(hwnd\) && powerpoint\(hwnd\)/);
   assert.match(backend,/visible.contains\(&hint\) && slideshow_window\(hint\)/);
@@ -249,4 +249,18 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   assert.match(backend,/recover_static\(&app,&mut store,fallback/);
   assert.match(backend,/platform::cover\(&app\)/);
   assert.doesNotMatch(projection,/check_target[\s\S]{0,160}powerpoint::stop/);
+});
+
+ test('PPT preview exports use a distinct copy while effects run on the native default', () => {
+  const worker = readFileSync(new URL('../src-tauri/src/powerpoint.ps1', import.meta.url),'utf8');
+  const backend = readFileSync(new URL('../src-tauri/src/powerpoint.rs', import.meta.url),'utf8');
+  const projection = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
+  assert.match(worker,/\$script:showDeckId = 'show:'/);
+  assert.match(worker,/Get-Deck \$script:showDeckId \$q.path/);
+  assert.match(worker,/'slide' \{\s*\$p = Get-Deck \$q.id \$q.path/);
+  assert.match(worker,/\$oldId = \$script:showDeckId/);
+  assert.match(worker,/\$script:show.View.Next\(\)/);
+  assert.match(worker,/ShowWithAnimation = -1/);
+  assert.match(projection,/fn ppt_native_default\(\) -> bool \{ true \}/);
+  assert.match(backend,/if let Ok\(url\) = &backup/);
 });

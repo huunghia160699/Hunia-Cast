@@ -6,6 +6,7 @@ $app = $null
 $decks = @{}
 $show = $null
 $showId = $null
+$showDeckId = $null
 function Close-Deck($id) {
     if ($id -and $script:decks.ContainsKey($id)) {
         $old = $script:decks[$id]
@@ -14,27 +15,28 @@ function Close-Deck($id) {
     }
 }
 function Stop-Show {
+    $oldId = $script:showDeckId
     if ($null -ne $script:show) {
-        $oldId = $script:showId
         try { $script:show.View.Exit() } catch {}
-        $script:show = $null
-        $script:showId = $null
-        # Some Office versions invalidate a hidden untitled presentation after Exit.
-        Close-Deck $oldId
     }
+    $script:show = $null
+    $script:showId = $null
+    $script:showDeckId = $null
+    # Close only the dedicated slideshow copy, even if Run failed.
+    Close-Deck $oldId
 }
 function Get-Deck($id, $path) {
     if ($script:decks.ContainsKey($id)) {
         try { $count = [int]$script:decks[$id].Slides.Count }
         catch { $count = 0 }
-        if ($count -lt 1 -and $id -ne $script:showId) { Close-Deck $id }
+        if ($count -lt 1 -and $id -ne $script:showDeckId) { Close-Deck $id }
     }
     if (!$script:decks.ContainsKey($id)) {
         if ($null -eq $script:app) {
             $script:app = New-Object -ComObject PowerPoint.Application
         }
         if ($script:decks.Count -ge 8) {
-            $old = @($script:decks.Keys | Where-Object { $_ -ne $script:showId })[0]
+            $old = @($script:decks.Keys | Where-Object { $_ -ne $script:showDeckId })[0]
             if ($old) { Close-Deck $old }
         }
         $security = $script:app.AutomationSecurity
@@ -72,11 +74,10 @@ try {
                     $slideCount = [int]$p.Slides.Count
                     if ($slideIndex -lt 1 -or $slideIndex -gt $slideCount) {
                         # Reopen a stale COM copy once, never interrupt our active show.
-                        if ($q.id -ne $script:showId) {
-                            Close-Deck $q.id
-                            $p = Get-Deck $q.id $q.path
-                            $slideCount = [int]$p.Slides.Count
-                        }
+                        # Preview IDs never refer to the dedicated slideshow copy.
+                        Close-Deck $q.id
+                        $p = Get-Deck $q.id $q.path
+                        $slideCount = [int]$p.Slides.Count
                     }
                     if ($slideIndex -lt 1 -or $slideIndex -gt $slideCount) { throw "Slide $slideIndex / $slideCount khong hop le." }
                     $slide = $p.Slides.Item($slideIndex)
@@ -97,7 +98,10 @@ try {
                 }
                 'start' {
                     Stop-Show
-                    $p = Get-Deck $q.id $q.path
+                    # Never export previews from the live slideshow presentation.
+                    # A separate read-only untitled copy isolates Office rendering and navigation.
+                    $script:showDeckId = 'show:' + [Guid]::NewGuid().ToString('N')
+                    $p = Get-Deck $script:showDeckId $q.path
                     $settings = $p.SlideShowSettings
                     $settings.ShowType = 2
                     $settings.RangeType = 1

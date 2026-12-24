@@ -16,9 +16,10 @@ pub struct Frame {
     slide: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ppt_image: Option<String>,
-    #[serde(default)]
+    #[serde(default = "ppt_native_default")]
     ppt_native: bool,
 }
+fn ppt_native_default() -> bool { true }
 impl Frame {
     fn validate(&self) -> Result<(), String> {
         if self.volume.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) { return Err("Invalid video volume".into()); }

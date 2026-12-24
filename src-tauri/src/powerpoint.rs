@@ -216,14 +216,17 @@ pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: Physical
         let count = request(&mut store,json!({"op":"info","id":id,"path":path}))?["count"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
         if count == 0 { return Err("PowerPoint không có slide.".into()); }
         let index = index.clamp(1,count);
-        // Default: render slides into our own fullscreen surface; do not launch Office Slide Show.
-        let backup = request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":1920}))?;
-        crate::projection::ppt_static_frame(app,revision,backup["url"].as_str().ok_or("Không đọc được slide.")?,None)?;
+        // Stage a still behind the native show, used only for manual static mode or recovery.
+        let backup = request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":1920}))
+            .and_then(|v| v["url"].as_str().map(str::to_owned).ok_or("Không đọc được slide.".into()));
+        if let Ok(url) = &backup { let _ = crate::projection::ppt_static_frame(app,revision,url,None); }
         if !native_show {
+            crate::projection::ppt_static_frame(app,revision,&backup?,None)?;
             platform::cover(app);
             store.active = Some(Active { id:id.into(),revision,hwnd:0,pid:0,index,count,pos,size });
             return Ok(());
         }
+        if !crate::projection::is_current(app, revision) { return Ok(()); }
         let before = platform::show_windows();
         let result: Result<(), String> = (|| {
             let reply = request(&mut store,json!({"op":"start","id":id,"path":path,"index":index.max(1)}))?;
@@ -241,11 +244,16 @@ pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: Physical
         if let Err(reason) = result {
             if store.worker.is_some() { let _ = request(&mut store,json!({"op":"stop"})); }
             if !crate::projection::is_current(app, revision) { return Ok(()); }
-            // The initial backup is already on the audience surface.
-            platform::cover(app);
-            crate::projection::ppt_static_frame(app,revision,backup["url"].as_str().ok_or("Không đọc được slide.")?,
-                Some(format!("Đang chiếu slide tĩnh (không animation/video nhúng). {reason}")))?;
-            store.active = Some(Active { id:id.into(),revision,hwnd:0,pid:0,index,count,pos,size });
+            // Recover using a freshly exported slide if the initial backup failed.
+            let fallback = Active { id:id.into(),revision,hwnd:0,pid:0,index,count,pos,size };
+            if let Ok(url) = backup {
+                platform::cover(app);
+                crate::projection::ppt_static_frame(app,revision,&url,
+                    Some(format!("Đang chiếu slide tĩnh (không animation/video nhúng). {reason}")))?;
+                store.active = Some(fallback);
+            } else {
+                recover_static(app,&mut store,fallback,&reason)?;
+            }
             return Ok(());
         }
         Ok(())

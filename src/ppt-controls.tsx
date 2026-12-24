@@ -120,6 +120,7 @@ export function PptControls({ id,ppt }: { id: string; ppt: PowerPoint }) {
       <button className="icon-btn" title="Slide tiếp theo" disabled={ppt.navigating||(!ppt.active&&ppt.index===ppt.count)} onClick={()=>void ppt.navigate('next')}><ChevronRight size={18}/></button>
       <button className="icon-btn" title="Slide cuối" disabled={ppt.navigating||ppt.index===ppt.count} onClick={()=>void ppt.navigate('goto',ppt.count)}><SkipForward size={16}/></button>
       <span className="toolbar-spacer"/>
+      {ppt.mode === 'native' && <span className="time" title="PowerPoint Slide Show gốc đang chạy">Có hiệu ứng</span>}
       {ppt.mode === 'static' && <span className="time" title="Không hỗ trợ animation hoặc video nhúng">Slide tĩnh</span>}
       <button className="subtle" aria-pressed={notes} onClick={()=>setNotes(!notes)}><NotebookPen size={14}/> Ghi chú</button>
     </div>
