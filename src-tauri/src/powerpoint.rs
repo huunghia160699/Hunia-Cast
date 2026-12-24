@@ -148,6 +148,9 @@ pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: Physical
             let active = Active { id:id.into(),revision,hwnd,pid };
             if let Err(e) = platform::place(&active,pos,size) { platform::hide(&active); return Err(e); }
             store.active = Some(active);
+            // PowerPoint may activate the slide window during Run. Return
+            // keyboard focus to the control window without sending keystrokes.
+            if let Some(main) = app.get_webview_window("main") { let _ = main.set_focus(); }
             Ok(())
         })();
         if result.is_err() && store.worker.is_some() { let _ = request(&mut store,json!({"op":"stop"})); }
@@ -173,7 +176,7 @@ mod platform {
     use windows_sys::Win32::{Foundation::{BOOL, HWND, LPARAM, RECT},
         UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId, GetWindowRect, GetWindowLongPtrW,
             SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, IsWindow, HWND_TOPMOST, GWL_STYLE, WS_CAPTION, WS_THICKFRAME,
-            WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX, WS_POPUP, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE}};
+            WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX, WS_POPUP, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_HIDEWINDOW, SWP_SHOWWINDOW, SW_HIDE}};
     pub struct Worker { pub broken: bool, child: Child, input: Option<ChildStdin>, output: mpsc::Receiver<String> }
     impl Worker {
         pub fn new() -> Result<Self,String> {
@@ -267,9 +270,15 @@ mod platform {
             let style=(style & !(WS_CAPTION|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX)) | WS_POPUP;
             SetWindowLongPtrW(hwnd,GWL_STYLE,style as isize);
             if SetWindowPos(hwnd,HWND_TOPMOST,pos.x,pos.y,size.width as i32,size.height as i32,
-                SWP_FRAMECHANGED|SWP_NOACTIVATE|SWP_SHOWWINDOW)==0 { return Err("Không đặt được cửa sổ PowerPoint lên máy chiếu.".into()); }
+                SWP_FRAMECHANGED|SWP_NOACTIVATE|SWP_HIDEWINDOW)==0 { return Err("Không đặt được cửa sổ PowerPoint lên máy chiếu.".into()); }
         }
-        for _ in 0..20 { if valid_target(a,pos,size) && still_same(a) { return Ok(()); } thread::sleep(Duration::from_millis(50)); }
+        for _ in 0..20 {
+            if valid_target(a,pos,size) && still_same(a) {
+                if unsafe { SetWindowPos(hwnd,HWND_TOPMOST,pos.x,pos.y,size.width as i32,size.height as i32,SWP_NOACTIVATE|SWP_SHOWWINDOW) } != 0 { return Ok(()); }
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
         Err("Cửa sổ PowerPoint không nằm đúng màn hình đã chọn.".into())
     }
 }
