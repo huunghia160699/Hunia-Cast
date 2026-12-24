@@ -1,0 +1,13 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.log
+.env
+.env.*
+*.key
+*.key.pub
+*.pfx
+*.pem
+*.sig
+src-tauri/tauri.signed.json
