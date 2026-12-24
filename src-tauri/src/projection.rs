@@ -1,4 +1,4 @@
-//! Pilot: a dedicated borderless output window for a still image or test pattern.
+//! Dedicated fullscreen output for local still images, videos and test patterns.
 use serde::{Deserialize, Serialize};
 use std::{sync::Mutex, thread, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -18,6 +18,7 @@ impl Frame {
         if !matches!(self.fit.as_str(), "contain" | "cover") { return Err("Invalid fit mode".into()); }
         match self.kind.as_str() {
             "test" | "black" if self.data_url.is_none() => Ok(()),
+            "video" if self.data_url.as_deref().is_some_and(crate::video::valid_id) => Ok(()),
             "image" => {
                 let u = self.data_url.as_deref().ok_or("Missing image")?;
                 if u.len() > MAX_IMAGE_URL { return Err("Ảnh quá lớn. Hãy chọn ảnh dưới 16 MB.".into()); }
@@ -35,9 +36,15 @@ impl Frame {
 pub struct OutputFrame { revision: u64, frame: Frame }
 #[derive(Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct Status { active: bool, ready: bool, display_id: Option<String>, kind: Option<String>, error: Option<String> }
+pub struct Status { active: bool, ready: bool, display_id: Option<String>, kind: Option<String>, error: Option<String>, video: Option<VideoPlayback>, video_url: Option<String> }
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoPlayback { revision: u64, time: f64, duration: f64, paused: bool, volume: f64, ended: bool, error: Option<String> }
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VideoControl { revision: u64, action: String, value: Option<f64> }
 #[derive(Default)]
-pub struct Projection { revision: u64, display: Option<String>, frame: Option<Frame>, presented: Option<OutputFrame>, ready: bool, error: Option<String> }
+pub struct Projection { revision: u64, display: Option<String>, frame: Option<Frame>, presented: Option<OutputFrame>, ready: bool, error: Option<String>, video: Option<VideoPlayback> }
 pub type ProjectionState = Mutex<Projection>;
 fn lock(app: &AppHandle) -> tauri::State<'_, ProjectionState> { app.state::<ProjectionState>() }
 fn require(window: &WebviewWindow, label: &str) -> Result<(), String> {
@@ -55,11 +62,13 @@ fn monitor_bounds(app: &AppHandle, id: &str) -> Result<(PhysicalPosition<i32>, P
     Err("Không tìm thấy màn hình phụ. Hãy kết nối và chọn chế độ Extend.".into())
 }
 fn clear(app: &AppHandle) {
-    if let Ok(mut state) = lock(app).lock() {
+    let revision = if let Ok(mut state) = lock(app).lock() {
         state.revision = state.revision.wrapping_add(1);
-        state.display = None; state.frame = None; state.presented = None; state.ready = false; state.error = None;
-    }
+        state.display = None; state.frame = None; state.presented = None; state.ready = false; state.error = None; state.video = None;
+        Some(state.revision)
+    } else { None };
     if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
+    if let Some(revision) = revision { let _ = app.emit_to(LABEL, "projection-cleared", revision); }
 }
 fn window_on_monitor(app: &AppHandle, window: &WebviewWindow, id: &str) -> Result<(), String> {
     let (pos, size) = monitor_bounds(app, id)?;
@@ -94,16 +103,20 @@ fn fail_output(app: &AppHandle, revision: u64, message: String) {
         if p.revision != revision { return; }
         if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
         p.revision = p.revision.wrapping_add(1);
-        p.display = None; p.frame = None; p.presented = None; p.ready = false; p.error = Some(message);
+        p.display = None; p.frame = None; p.presented = None; p.ready = false; p.error = Some(message); p.video = None;
+        let _ = app.emit_to(LABEL, "projection-cleared", p.revision);
         crate::dev_sync::release_projection();
     };
 }
 
 #[tauri::command]
-pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id: String, frame: Frame) -> Result<(), String> {
+pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id: String, mut frame: Frame) -> Result<(), String> {
     require(&window, "main")?;
     if !cfg!(windows) { return Err("Pilot projection requires Windows.".into()); }
     frame.validate()?;
+    if frame.kind == "video" {
+        frame.data_url = Some(crate::video::source_url(&app, frame.data_url.as_deref().ok_or("Missing video")?)?);
+    }
     let (pos, size) = monitor_bounds(&app, &display_id)?;
     crate::dev_sync::hold_projection()?;
     // A source change on the same monitor must never conceal or resize the
@@ -148,10 +161,12 @@ pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id:
     clear(&app);
     let result = (|| -> Result<(), String> {
         let out = if let Some(w) = app.get_webview_window(LABEL) { w } else {
-            WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
+            let builder = WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
                 .title("Hunia Cast Output").visible(false).decorations(false)
-                .resizable(true).skip_taskbar(true).always_on_top(true).focused(false)
-                .build().map_err(|e| e.to_string())?
+                .resizable(true).skip_taskbar(true).always_on_top(true).focused(false);
+            #[cfg(windows)]
+            let builder = builder.additional_browser_args("--autoplay-policy=no-user-gesture-required");
+            builder.build().map_err(|e| e.to_string())?
         };
         out.set_fullscreen(false).map_err(|e| e.to_string())?;
         wait_until(|| {
@@ -210,6 +225,7 @@ pub async fn projection_ready(app: AppHandle, window: WebviewWindow, revision: u
         if p.frame.is_none() { return Ok(()); }
         if !p.ready { window.show().map_err(|e| e.to_string())?; }
         if let Some(frame) = p.frame.take() {
+            p.video = if frame.kind == "video" { Some(VideoPlayback { revision, paused: true, volume: 1.0, ..VideoPlayback::default() }) } else { None };
             p.presented = Some(OutputFrame { revision, frame });
             p.ready = true;
         }
@@ -226,18 +242,19 @@ pub fn projection_rejected(app: AppHandle, window: WebviewWindow, revision: u64)
     p.frame = None;
     p.revision = p.revision.wrapping_add(1);
     if !p.ready { p.display = None; crate::dev_sync::release_projection(); }
-    p.error = Some("Không đọc được ảnh mới. Nếu đang trình chiếu, ảnh cũ vẫn được giữ nguyên.".into());
+    p.error = Some("Không đọc được nội dung mới. Nếu đang trình chiếu, nội dung cũ vẫn được giữ nguyên.".into());
     Ok(())
 }
 
 #[tauri::command]
 pub fn projection_status(app: AppHandle, window: WebviewWindow) -> Result<Status, String> {
     require(&window, "main")?;
-    let (revision, display, ready, kind, error) = {
+    let (revision, display, ready, kind, error, video, video_url) = {
         let state = lock(&app); let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
         let kind = p.presented.as_ref().map(|f| f.frame.kind.clone())
             .or_else(|| p.frame.as_ref().map(|f| f.kind.clone()));
-        (p.revision, p.display.clone(), p.ready, kind, p.error.take())
+        let video_url = p.presented.as_ref().filter(|f| f.frame.kind == "video").and_then(|f| f.frame.data_url.clone());
+        (p.revision, p.display.clone(), p.ready, kind, p.error.take(), p.video.clone(), video_url)
     };
     let Some(id) = display else { return Ok(Status { error, ..Status::default() }); };
     let valid = app.get_webview_window(LABEL).is_some_and(|w| monitor_bounds(&app, &id).is_ok() && (!ready || output_on_target(&app, &w, &id).is_ok()));
@@ -246,13 +263,44 @@ pub fn projection_status(app: AppHandle, window: WebviewWindow) -> Result<Status
         fail_output(&app, revision, message.into());
         return Ok(Status { error: Some(message.into()), ..Status::default() });
     }
-    Ok(Status { active: true, ready, display_id: Some(id), kind, error })
+    Ok(Status { active: true, ready, display_id: Some(id), kind, error, video, video_url })
+}
+
+#[tauri::command]
+pub fn projection_video_control(app: AppHandle, window: WebviewWindow, revision: u64, action: String, value: Option<f64>) -> Result<(), String> {
+    require(&window, "main")?;
+    let state = lock(&app);
+    let p = state.lock().map_err(|_| "Projection state unavailable")?;
+    if !p.ready || !p.presented.as_ref().is_some_and(|f| f.revision == revision && f.frame.kind == "video") {
+        return Err("Video không còn trình chiếu.".into());
+    }
+    match action.as_str() {
+        "play" | "pause" => (),
+        "seek" if value.is_some_and(|v| v.is_finite() && v >= 0.0) => (),
+        "volume" if value.is_some_and(|v| v.is_finite() && (0.0..=1.0).contains(&v)) => (),
+        _ => return Err("Invalid video control".into()),
+    }
+    app.emit_to(LABEL, "projection-video-control", VideoControl { revision, action, value }).map_err(|e| e.to_string())
+}
+#[tauri::command]
+pub fn projection_video_report(app: AppHandle, window: WebviewWindow, playback: VideoPlayback) -> Result<(), String> {
+    require(&window, LABEL)?;
+    if !playback.time.is_finite() || playback.time < 0.0 || !playback.duration.is_finite() || playback.duration < 0.0
+        || !playback.volume.is_finite() || !(0.0..=1.0).contains(&playback.volume) { return Err("Invalid video state".into()); }
+    let state = lock(&app);
+    let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
+    if p.presented.as_ref().is_some_and(|f| f.revision == playback.revision && f.frame.kind == "video") {
+        if let Some(message) = &playback.error { p.error = Some(message.chars().take(200).collect()); }
+        p.video = Some(playback);
+    }
+    Ok(())
 }
 
 #[tauri::command]
 pub fn projection_stop(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
     require(&window, "main")?;
     clear(&app);
+    if let Some(w) = app.get_webview_window(LABEL) { let _ = w.destroy(); }
     crate::dev_sync::release_projection();
     Ok(())
 }
@@ -278,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_only_local_images_or_test_frames() {
+    fn validates_local_images_video_tokens_and_test_frames() {
         let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into() };
         assert!(valid.validate().is_ok());
         let remote = Frame { data_url: Some("https://example.com/a.png".into()), ..valid.clone() };
@@ -287,8 +335,10 @@ mod tests {
         assert!(svg.validate().is_err());
         let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into() };
         assert!(test.validate().is_ok());
-        assert!(Frame { kind:"video".into(), ..test }.validate().is_err());
+        assert!(Frame { kind:"video".into(), ..test.clone() }.validate().is_err());
+        assert!(Frame { kind:"video".into(), data_url: Some("f467b0d2-5b97-4d06-a099-27221b17ee12".into()), ..test }.validate().is_ok());
     }
 }
+
 
 

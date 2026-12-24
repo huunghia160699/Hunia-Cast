@@ -107,3 +107,21 @@ test('release updater is manual and dev sync is separate from the installed app'
   assert.match(lock, /#\[cfg\(not\(debug_assertions\)\)\]/);
   assert.match(lock, /create_new\(true\)/);
 });
+
+
+test('videos are loaded from explicitly selected local files using a range-capable loopback server', () => {
+  const video = readFileSync(new URL('../src-tauri/src/video.rs', import.meta.url),'utf8');
+  const rust = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
+  const view = readFileSync(new URL('../src/projection.tsx', import.meta.url),'utf8');
+  const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  assert.match(video, /GetOpenFileNameW/);
+  assert.match(video, /TcpListener::bind\(\("127\.0\.0\.1", 0\)\)/);
+  assert.match(video, /206 Partial Content/);
+  assert.match(video, /io::copy\(&mut file\.take\(size\)/);
+  assert.match(rust, /crate::video::source_url/);
+  assert.match(rust, /projection_video_control/);
+  assert.match(view, /projection-cleared/);
+  assert.match(view, /onLoadedData=\{pending/);
+  assert.match(ui, /Thêm video/);
+  assert.match(ui, /Tua video đang chiếu/);
+});

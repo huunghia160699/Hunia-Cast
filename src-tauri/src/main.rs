@@ -5,6 +5,7 @@ mod preferences;
 mod updater;
 mod projection;
 mod dev_sync;
+mod video;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -13,6 +14,7 @@ fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(()))
         .manage(projection::ProjectionState::default())
+        .manage(video::VideoStore::default())
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 projection::close_output(window.app_handle());
@@ -34,10 +36,14 @@ fn main() {
             projection::projection_ready,
             projection::projection_rejected,
             projection::projection_status,
+            video::video_pick,
+            projection::projection_video_control,
+            projection::projection_video_report,
             projection::projection_stop
         ])
         .run(tauri::generate_context!())
         .expect("Hunia Cast could not start");
 }
+
 
 

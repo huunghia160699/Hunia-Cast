@@ -12,9 +12,9 @@
   "app": {
     "windows": [{
       "label": "main", "title": "Hunia Cast", "width": 1180, "height": 760,
-      "minWidth": 840, "minHeight": 600, "center": true, "resizable": true, "dragDropEnabled": false
+      "minWidth": 840, "minHeight": 600, "center": true, "resizable": true, "dragDropEnabled": false, "additionalBrowserArgs": "--autoplay-policy=no-user-gesture-required"
     }],
-    "security": {"csp": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"}
+    "security": {"csp": "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"}
   },
   "bundle": {
     "active": true,
@@ -27,3 +27,4 @@
   },
   "plugins": {"updater": {"pubkey": "", "endpoints": []}}
 }
+

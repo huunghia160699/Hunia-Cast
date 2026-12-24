@@ -190,3 +190,12 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 .audience-layer { position: absolute; inset: 0; background: #000; }
 .audience-layer.pending { opacity: 0; pointer-events: none; }
 
+
+
+.source-tools, .source-add-row { display: flex; gap: 5px; align-items: center; }
+.source-add-row>button { flex: 1; min-width: 0; justify-content: center; }
+.media-thumb video { display: block; position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.audience-layer video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.video-transport { display: flex; align-items: center; gap: 7px; flex: none; padding: 4px 0; margin-top: 4px; border-top: 1px solid var(--line); }
+.video-transport input[type=range] { accent-color: var(--accent); height: 4px; cursor: pointer; }
+.video-transport .volume { width: 66px; }
