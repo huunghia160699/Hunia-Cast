@@ -3,12 +3,20 @@
 mod inventory;
 mod preferences;
 mod updater;
+mod projection;
 
 use std::sync::Mutex;
+use tauri::Manager;
 
 fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(()))
+        .manage(projection::ProjectionState::default())
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                projection::close_output(window.app_handle());
+            }
+        })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             inventory::list_displays,
@@ -19,7 +27,12 @@ fn main() {
             preferences::log_directory,
             updater::update_configuration,
             updater::check_update,
-            updater::install_update
+            updater::install_update,
+            projection::projection_start,
+            projection::projection_frame,
+            projection::projection_ready,
+            projection::projection_status,
+            projection::projection_stop
         ])
         .run(tauri::generate_context!())
         .expect("Hunia Cast could not start");

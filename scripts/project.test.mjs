@@ -44,3 +44,13 @@ test('local image/video and soundboard use blob URLs without remote media access
   assert.match(ui, /role="dialog"/);
   assert.doesNotMatch(ui, /setPage\(/);
 });
+
+test('projection uses a dedicated output surface and excludes the primary monitor', () => {
+  const rust = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
+  assert.match(rust, /primary\.position\(\) != p/);
+  assert.match(rust, /visible\(false\)/);
+  assert.match(rust, /projection_ready/);
+  assert.match(rust, /projection_stop/);
+  const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  assert.match(ui, /getCurrentWindow\(\)\.label === 'projection'/);
+});

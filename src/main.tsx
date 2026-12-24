@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, Check, CircleAlert, ArrowDownToLine, X, Plus, Film, ChevronDown, Upload, Maximize, Eye, Trash2 } from 'lucide-react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
+import { ProjectionView } from './projection';
 import { Soundboard } from './soundboard';
-import { desktop, native, defaults, identity, type Display, type AppWindow, type Preferences, type UpdateConfiguration, type UpdateInfo } from './native';
+import { desktop, native, defaults, identity, type Display, type AppWindow, type Preferences, type UpdateConfiguration, type UpdateInfo, type ProjectionFrame, type ProjectionStatus } from './native';
 import './style.css';
 
 const errorMessage = (e: unknown) => String(e);
@@ -18,8 +20,20 @@ function App() {
   const [selectedWindow, setSelectedWindow] = useState('');
   const [query, setQuery] = useState('');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [media, setMedia] = useState<{id: string; name: string; url: string; type: 'image' | 'video'}[]>([]);
+  const [media, setMedia] = useState<{id: string; name: string; url: string; type: 'image' | 'video'; file: File}[]>([]);
   const [selectedMedia, setSelectedMedia] = useState('');
+  const [projection, setProjection] = useState<ProjectionStatus>({ active: false, ready: false, displayId: null, kind: null });
+  const [projectionBusy, setProjectionBusy] = useState(false);
+  useEffect(() => {
+    if (!desktop) return;
+    let alive = true;
+    const poll = async () => {
+      try { const status = await native.projectionStatus(); if (alive) setProjection(status); } catch { /* app shutting down */ }
+    };
+    void poll();
+    const timer = window.setInterval(() => void poll(), 600);
+    return () => { alive = false; clearInterval(timer); };
+  }, []);
   const [dragging, setDragging] = useState(false);
   const [fit, setFit] = useState<'contain' | 'cover'>('contain');
   const mediaInput = useRef<HTMLInputElement>(null);
@@ -142,10 +156,37 @@ function App() {
       const type = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp)$/i.test(file.name) ? 'image' : file.type.startsWith('video/') || /\.(mp4|webm|mov|mkv)$/i.test(file.name) ? 'video' : null;
       if (!type) return [];
       const url = URL.createObjectURL(file); mediaUrls.current.add(url);
-      return [{ id: crypto.randomUUID(), name: file.name, url, type: type as 'image' | 'video' }];
+      return [{ id: crypto.randomUUID(), name: file.name, url, type: type as 'image' | 'video', file }];
     });
     if (items.length) { setMedia(prev => [...prev, ...items]); setSelectedMedia(items[0].id); setSelectedWindow(''); }
     if (items.length !== files.length) setNotice('Chọn ảnh hoặc video. Mở PowerPoint/PDF trong ứng dụng Windows rồi chọn cửa sổ.');
+  }
+  async function startProjection(kind: ProjectionFrame['kind']) {
+    if (!chosenDisplay || projectionBusy) return;
+    setProjectionBusy(true);
+    try {
+      let dataUrl: string | null = null;
+      if (kind === 'image') {
+        if (!chosenMedia || chosenMedia.type !== 'image') throw new Error('Chọn ảnh để trình chiếu.');
+        if (chosenMedia.file.size > 16 * 1024 * 1024) throw new Error('Ảnh quá lớn. Hãy chọn ảnh dưới 16 MB.');
+        const file = chosenMedia.file;
+        dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error('Không đọc được ảnh.'));
+          reader.readAsDataURL(file);
+        });
+      }
+      await native.projectionStart(chosenDisplay.id, { kind, dataUrl, fit });
+      setProjection(await native.projectionStatus());
+    } catch (e) { setNotice('Trình chiếu: ' + errorMessage(e)); }
+    finally { setProjectionBusy(false); }
+  }
+  async function stopProjection() {
+    setProjectionBusy(true);
+    try { await native.projectionStop(); setProjection(await native.projectionStatus()); }
+    catch (e) { setNotice(errorMessage(e)); }
+    finally { setProjectionBusy(false); }
   }
   function removeMedia(id: string) {
     const item = media.find(m => m.id === id);
@@ -179,13 +220,19 @@ function App() {
           <div className="sources-footer"><span><i className={'dot ' + (desktop ? 'connected' : '')}/>{desktop ? 'Thiết bị cục bộ' : 'Chế độ xem frontend'}</span><span>{windows.length + media.length} nguồn</span></div>
         </section>
         <section className="panel output">
-          <div className="panel-head"><div className="panel-title"><MonitorPlay size={18}/><h2>Máy chiếu</h2></div><span className="output-status"><i className="dot"/> Chưa trình chiếu</span></div>
+          <div className="panel-head"><div className="panel-title"><MonitorPlay size={18}/><h2>Máy chiếu</h2></div><span className="output-status"><i className={'dot ' + (projection.ready ? 'connected' : '')}/>{projection.ready ? (projection.kind === 'black' ? 'Màn hình đen' : 'Đang trình chiếu') : projection.active ? 'Đang mở đầu ra…' : 'Chưa trình chiếu'}</span></div>
           <div className="preview-frame" ref={previewRef}>
             {chosenMedia ? chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} controls preload="metadata" onError={() => setNotice('Không thể phát video đã chọn.')}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={38} strokeWidth={1.4}/> : <MonitorPlay size={42} strokeWidth={1.3}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn cửa sổ hoặc thêm ảnh, video từ bên trái'}</span>{chosenWindow && <small>Đã chọn cửa sổ · Chưa thu hình</small>}</div>}
             {chosenMedia && <span className="preview-tag"><Eye size={12}/> Xem trước cục bộ</span>}
           </div>
           <div className="output-controls"><div className="output-caption"><strong title={outputName}>{outputName ?? 'Chưa có nội dung'}</strong><small>{chosenDisplay ? chosenDisplay.name + ' · ' + chosenDisplay.width + ' × ' + chosenDisplay.height : 'Chưa kết nối màn hình phụ'}</small></div><button className="subtle fit-control" disabled={!chosenMedia} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ ảnh xem trước">{fit === 'contain' ? 'Fit' : 'Fill'}</button><button className="icon-btn" aria-label="Xem trước toàn màn hình" title="Xem trước toàn màn hình điều khiển" disabled={!chosenMedia} onClick={() => { void previewRef.current?.requestFullscreen().catch(() => setNotice('Không mở được xem trước toàn màn hình.')); }}><Maximize size={17}/></button></div>
-          <div className="output-note"><CircleAlert size={14}/> Chỉ xem trước cục bộ; engine xuất hình sang máy chiếu chưa được tích hợp.</div>
+          <div className="projection-toolbar">
+            <button className="primary" disabled={!desktop || !chosenDisplay || chosenMedia?.type !== 'image' || projectionBusy} onClick={() => void startProjection('image')}><MonitorPlay size={16}/> Chiếu ảnh</button>
+            <button className="subtle" disabled={!desktop || !chosenDisplay || projectionBusy} onClick={() => void startProjection('test')}>Kiểm tra máy chiếu</button>
+            <button className="subtle" disabled={!projection.active || projectionBusy || !chosenDisplay} onClick={() => void startProjection('black')}>Màn hình đen</button>
+            <button className="stop-projection" disabled={!projection.active || projectionBusy} onClick={() => void stopProjection()}>Dừng</button>
+          </div>
+          <div className="output-note"><CircleAlert size={14}/> Pilot hỗ trợ chiếu ảnh và mẫu kiểm tra; chưa hỗ trợ thu hình cửa sổ/video.</div>
         </section>
       </div>
       <Soundboard notify={setNotice}/>
@@ -202,4 +249,4 @@ function App() {
     </section></div>}
   </div>;
 }
-createRoot(document.getElementById('root')!).render(<React.StrictMode><App/></React.StrictMode>);
+createRoot(document.getElementById('root')!).render(<React.StrictMode>{desktop && getCurrentWindow().label === 'projection' ? <ProjectionView/> : <App/>}</React.StrictMode>);
