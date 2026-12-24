@@ -4,16 +4,19 @@ import { native, type PptSlide, type PptStatus } from './native';
 
 export function usePowerPoint(id: string | undefined, live: boolean, notify: (s: string) => void) {
   const [deck, setDeck] = useState<{ id: string; count: number } | null>(null);
+  const deckRef = useRef(deck);
+  deckRef.current = deck;
   const [index, setIndex] = useState(1);
   const [slide, setSlide] = useState<{ id: string; index: number; data: PptSlide } | null>(null);
   const [error, setError] = useState('');
+  const [thumbnailPreview,setThumbnailPreview]=useState<{id:string;index:number;url:string}|null>(null);
   const [status, setStatus] = useState<PptStatus>({ active: false, id: '', index: 0 });
   const [navigating, setNavigating] = useState(false);
   const requestLock = useRef(false);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let alive = true;
-    setDeck(null); setIndex(1); setSlide(null); setError('');
+    setDeck(null); setIndex(1); setSlide(null); setThumbnailPreview(null); setError('');
     if (!id) return;
     void native.pptInfo(id).then(info => {
       if (alive) setDeck({ id, count: info.count });
@@ -21,11 +24,18 @@ export function usePowerPoint(id: string | undefined, live: boolean, notify: (s:
     return () => { alive = false; };
   }, [id, retry]);
   useEffect(() => {
-    if (!id || deck?.id !== id || !deck.count) return;
+    if (!id || deck?.id !== id || !deck.count || index < 1 || index > deck.count) return;
     let alive = true;
+    setError('');
     void native.pptSlide(id,index).then(data => {
-      if (alive) setSlide({ id,index,data });
-    }).catch(e => { if (alive) setError(String(e)); });
+      if (alive) { setSlide({ id,index,data }); setError(''); }
+    }).catch(async e => {
+      if (!alive) return;
+      try {
+        const data = await native.pptSlide(id,index,true);
+        if (alive) { setSlide({id,index,data}); setError(''); }
+      } catch { if (alive) setError(String(e)); }
+    });
     return () => { alive = false; };
   }, [id, deck, index]);
   useEffect(() => {
@@ -36,7 +46,7 @@ export function usePowerPoint(id: string | undefined, live: boolean, notify: (s:
       busy = true;
       try { const next = await native.pptStatus(); if (alive) {
         setStatus(next);
-        if (next.active && next.id === id && next.index > 0) setIndex(next.index);
+        if (next.active && next.id === id && next.index > 0 && next.index <= (deckRef.current?.count ?? 0)) setIndex(next.index);
       } } catch { /* office may be busy */ }
       finally { busy = false; }
     };
@@ -54,11 +64,11 @@ export function usePowerPoint(id: string | undefined, live: boolean, notify: (s:
     try {
       const next = await native.pptNavigate(id,action, action === 'goto' ? wanted : undefined);
       setStatus(next);
-      if (next.index > 0) setIndex(next.index);
+      if (next.index > 0 && next.index <= count) setIndex(next.index);
     } catch (e) { notify(String(e)); }
     finally { requestLock.current = false; setNavigating(false); }
   }
-  return { count, index, slide: slide && slide.id === id && slide.index === index ? slide.data : null, error, active, navigating, navigate, retry: () => setRetry(x=>x+1) };
+  return { count, index, slide: slide && slide.id === id && slide.index === index ? slide.data : thumbnailPreview?.id === id && thumbnailPreview?.index === index ? {url:thumbnailPreview!.url,note:''} : null, setThumbnailPreview, error, active, mode: active ? status.mode : undefined, navigating, navigate, retry: () => setRetry(x=>x+1) };
 }
 type PowerPoint = ReturnType<typeof usePowerPoint>;
 
@@ -91,12 +101,14 @@ export function PptControls({ id,ppt }: { id: string; ppt: PowerPoint }) {
           const keys=Object.keys(next).map(Number).sort((a,b)=>Math.abs(a-ppt.index)-Math.abs(b-ppt.index));
           for(const key of keys.slice(30)) delete next[key];
           thumbCache.current=next;setThumbs(next);
+          if (i===ppt.index) ppt.setThumbnailPreview({id,index:i,url:result.url});
         } catch { /* slide numbers still remain navigable */ }
       }
     };
     void load();
     return ()=>{cancelled=true;};
   },[id,start,ppt.count]);
+  useEffect(()=>{const url=thumbCache.current[ppt.index];if(url)ppt.setThumbnailPreview({id,index:ppt.index,url});},[id,ppt.index]);
   if (!ppt.count) return null;
   return <div className="ppt-controls">
     <div className="ppt-nav">
@@ -108,9 +120,10 @@ export function PptControls({ id,ppt }: { id: string; ppt: PowerPoint }) {
       <button className="icon-btn" title="Slide tiếp theo" disabled={ppt.navigating||(!ppt.active&&ppt.index===ppt.count)} onClick={()=>void ppt.navigate('next')}><ChevronRight size={18}/></button>
       <button className="icon-btn" title="Slide cuối" disabled={ppt.navigating||ppt.index===ppt.count} onClick={()=>void ppt.navigate('goto',ppt.count)}><SkipForward size={16}/></button>
       <span className="toolbar-spacer"/>
+      {ppt.mode === 'static' && <span className="time" title="Không hỗ trợ animation hoặc video nhúng">Slide tĩnh</span>}
       <button className="subtle" aria-pressed={notes} onClick={()=>setNotes(!notes)}><NotebookPen size={14}/> Ghi chú</button>
     </div>
-    <div className="ppt-strip">{visible.map(i=><button className={'ppt-thumb '+(i===ppt.index?'selected':'')} key={i} aria-label={'Đến slide '+i} aria-pressed={i===ppt.index} onClick={()=>void ppt.navigate('goto',i)} disabled={ppt.navigating}>
+    <div className="ppt-strip">{visible.map(i=><button className={'ppt-thumb '+(i===ppt.index?'selected':'')} key={i} aria-label={'Đến slide '+i} aria-pressed={i===ppt.index} onClick={()=>{if(thumbs[i])ppt.setThumbnailPreview({id,index:i,url:thumbs[i]});void ppt.navigate('goto',i);}} disabled={ppt.navigating}>
       {thumbs[i] ? <img src={thumbs[i]} alt=""/> : <Presentation size={18}/>}<span>{i}</span>
     </button>)}</div>
     {notes&&<div className="ppt-notes">{ppt.slide?.note || 'Không có ghi chú.'}</div>}

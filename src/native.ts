@@ -3,12 +3,12 @@ export interface Display { id: string; name: string; x: number; y: number; width
 export interface AppWindow { id: string; title: string; appName: string; pid: number; minimized: boolean }
 export interface Preferences { showMinimized: boolean; refreshSeconds: number }
 export interface UpdateConfiguration { configured: boolean; development: boolean; channel: string; version: string }
-export type ProjectionFrame = { kind: 'image' | 'video' | 'window' | 'ppt' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number; slide?: number };
+export type ProjectionFrame = { kind: 'image' | 'video' | 'window' | 'ppt' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number; slide?: number; pptImage?: string };
 export interface VideoSource { id: string; name: string; url: string }
 export interface DroppedSource { id: string; name: string; url: string; kind: 'image' | 'video' | 'ppt' }
 export interface PptInfo { count: number }
 export interface PptSlide { url: string; note: string }
-export interface PptStatus { active: boolean; id: string; index: number }
+export interface PptStatus { active: boolean; id: string; index: number; mode?: "native" | "static" }
 export interface VideoPlayback { revision: number; time: number; duration: number; paused: boolean; volume: number; ended: boolean; error?: string | null }
 export interface VideoControl { revision: number; action: 'play' | 'pause' | 'seek' | 'volume'; value?: number | null }
 export interface ProjectionStatus { active: boolean; ready: boolean; displayId: string | null; kind: ProjectionFrame['kind'] | null; error?: string | null; video?: VideoPlayback | null; videoUrl?: string | null }

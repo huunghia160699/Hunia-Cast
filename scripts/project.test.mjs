@@ -214,3 +214,24 @@ test('PowerPoint is a dedicated local COM source with native monitor placement a
   assert.match(controls,/ppt\.navigate\('goto',i\)/);
   assert.match(controls,/ppt-notes/);
 });
+
+test('PowerPoint recovers stale COM decks, recognizes nested slideshow windows and falls back to safe stills', () => {
+  const worker = readFileSync(new URL('../src-tauri/src/powerpoint.ps1', import.meta.url),'utf8');
+  const backend = readFileSync(new URL('../src-tauri/src/powerpoint.rs', import.meta.url),'utf8');
+  const projection = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
+  const view = readFileSync(new URL('../src/projection.tsx', import.meta.url),'utf8');
+  const controls = readFileSync(new URL('../src/ppt-controls.tsx', import.meta.url),'utf8');
+  assert.match(worker,/Close-Deck \$oldId/);
+  assert.match(worker,/\$slideIndex = \[int\]\$q.index/);
+  assert.match(worker,/\$slideCount = \[int\]\$p.Slides.Count/);
+  assert.match(backend,/EnumChildWindows/);
+  assert.match(backend,/GetAncestor/);
+  assert.match(backend,/visible.contains\(&hint\)/);
+  assert.match(backend,/slideshow_window\(\*h,deck\)/);
+  assert.match(backend,/mode:"static"/);
+  assert.match(projection,/pub fn ppt_static_frame/);
+  assert.match(projection,/p.revision != revision \|\| !p.ready/);
+  assert.match(view,/latest.current===payload.revision/);
+  assert.match(controls,/setError\(''\)/);
+  assert.match(controls,/Slide tĩnh/);
+});

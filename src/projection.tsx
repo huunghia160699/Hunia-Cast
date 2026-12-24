@@ -7,6 +7,8 @@ type Layers = { current: OutputFrame | null; pending: OutputFrame | null };
 
 export function ProjectionView() {
   const [layers, setLayers] = useState<Layers>({ current: null, pending: null });
+  const [staticPpt,setStaticPpt] = useState<{revision:number;url:string}|null>(null);
+  const staticSequence = useRef(0);
   const latest = useRef(0);
   const active = useRef(0);
   const videos = useRef(new Map<number, HTMLVideoElement>());
@@ -31,10 +33,19 @@ export function ProjectionView() {
     };
     const subscriptions = [
       listen<number>('projection-changed', () => void refresh()),
+      listen<{revision:number;url:string}>('ppt-static-frame', ({payload}) => {
+        const seq=++staticSequence.current;
+        const img=new Image();
+        img.src=payload.url;
+        void img.decode().then(()=>{
+          if (!closed && latest.current===payload.revision && seq===staticSequence.current) setStaticPpt(payload);
+        }).catch(()=>{});
+      }),
       listen<number>('projection-cleared', ({payload}) => {
         if (payload < latest.current) return;
         latest.current = payload;
         active.current = 0;
+        staticSequence.current++; setStaticPpt(null);
         for (const video of videos.current.values()) video.pause();
         setLayers({ current: null, pending: null });
       }),
@@ -102,6 +113,7 @@ export function ProjectionView() {
         {frame.kind === 'image' && frame.dataUrl && <img src={frame.dataUrl} style={{objectFit: frame.fit}} alt="" onLoad={pending ? e => void reveal(e.currentTarget, data) : undefined} onError={pending ? () => reject(data) : undefined}/>}
         {frame.kind === 'video' && frame.dataUrl && <video ref={el => { if (el) videos.current.set(data.revision, el); else videos.current.delete(data.revision); }} src={frame.dataUrl} style={{objectFit: frame.fit}} playsInline preload="auto" onLoadedData={pending ? e => { const video = e.currentTarget; video.volume = frame.volume ?? 1; video.muted = video.volume === 0; promote(data); } : undefined} onError={e => pending ? reject(data) : report(e.currentTarget, data.revision, 'Video hoặc codec không được hỗ trợ.')} onTimeUpdate={e => report(e.currentTarget, data.revision)} onPlay={e => report(e.currentTarget, data.revision)} onPause={e => report(e.currentTarget, data.revision)} onEnded={e => report(e.currentTarget, data.revision)} onVolumeChange={e => report(e.currentTarget, data.revision)}/>}
         {frame.kind === 'window' && frame.dataUrl && <WindowFeed token={frame.dataUrl} fit={frame.fit} onReady={pending ? () => promote(data) : undefined} onFailure={pending ? () => reject(data) : undefined}/>}
+        {frame.kind === 'ppt' && (staticPpt?.revision === data.revision || frame.pptImage) && <img alt="" src={staticPpt?.revision === data.revision ? staticPpt.url : frame.pptImage} style={{objectFit:'contain'}}/>}
         {frame.kind === 'test' && <div className="test-pattern"><div className="test-bars">{['#fff','#fbdf24','#25d9da','#26dc55','#d325c5','#ef2525','#2353ef'].map(c => <div style={{background:c}} key={c}/>)}</div><div className="test-center"><strong>Hunia Cast</strong><span>KIỂM TRA MÁY CHIẾU</span><span className="test-size">Hunia Cast · Output</span></div><div className="test-bottom"/></div>}
       </div>;
     })}

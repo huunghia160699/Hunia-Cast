@@ -6,21 +6,36 @@ $app = $null
 $decks = @{}
 $show = $null
 $showId = $null
+function Close-Deck($id) {
+    if ($id -and $script:decks.ContainsKey($id)) {
+        $old = $script:decks[$id]
+        $script:decks.Remove($id)
+        try { $old.Saved = -1; $old.Close() } catch {}
+    }
+}
 function Stop-Show {
     if ($null -ne $script:show) {
+        $oldId = $script:showId
         try { $script:show.View.Exit() } catch {}
         $script:show = $null
         $script:showId = $null
+        # Some Office versions invalidate a hidden untitled presentation after Exit.
+        Close-Deck $oldId
     }
 }
 function Get-Deck($id, $path) {
+    if ($script:decks.ContainsKey($id)) {
+        try { $count = [int]$script:decks[$id].Slides.Count }
+        catch { $count = 0 }
+        if ($count -lt 1 -and $id -ne $script:showId) { Close-Deck $id }
+    }
     if (!$script:decks.ContainsKey($id)) {
         if ($null -eq $script:app) {
             $script:app = New-Object -ComObject PowerPoint.Application
         }
         if ($script:decks.Count -ge 8) {
             $old = @($script:decks.Keys | Where-Object { $_ -ne $script:showId })[0]
-            if ($old) { $script:decks[$old].Saved = -1; $script:decks[$old].Close(); $script:decks.Remove($old) }
+            if ($old) { Close-Deck $old }
         }
         $security = $script:app.AutomationSecurity
         try {
@@ -53,8 +68,18 @@ try {
                 }
                 'slide' {
                     $p = Get-Deck $q.id $q.path
-                    if ($q.index -lt 1 -or $q.index -gt $p.Slides.Count) { throw 'Slide index is out of range.' }
-                    $slide = $p.Slides.Item([int]$q.index)
+                    $slideIndex = [int]$q.index
+                    $slideCount = [int]$p.Slides.Count
+                    if ($slideIndex -lt 1 -or $slideIndex -gt $slideCount) {
+                        # Reopen a stale COM copy once, never interrupt our active show.
+                        if ($q.id -ne $script:showId) {
+                            Close-Deck $q.id
+                            $p = Get-Deck $q.id $q.path
+                            $slideCount = [int]$p.Slides.Count
+                        }
+                    }
+                    if ($slideIndex -lt 1 -or $slideIndex -gt $slideCount) { throw "Slide $slideIndex / $slideCount khong hop le." }
+                    $slide = $p.Slides.Item($slideIndex)
                     $file = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'HuniaCast-' + [Guid]::NewGuid().ToString('N') + '.png')
                     try {
                         $w = [int]$q.width
@@ -83,10 +108,11 @@ try {
                     $script:show = $settings.Run()
                     $script:showId = $q.id
                     $script:show.View.GotoSlide([int]$q.index)
+                    try { $script:show.Activate() } catch {}
                     # Some Office versions expose an HWND; Rust independently validates it.
                     $hwnd = 0
                     try { $hwnd = [long]$script:show.HWND } catch {}
-                    @{ hwnd = $hwnd; index = [int]$script:show.View.Slide.SlideIndex }
+                    @{ hwnd = $hwnd; index = [int]$script:show.View.Slide.SlideIndex; name = [string]$p.Name }
                 }
                 'state' { Show-State }
                 'navigate' {

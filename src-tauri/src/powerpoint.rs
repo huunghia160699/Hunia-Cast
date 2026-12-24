@@ -14,13 +14,13 @@ struct Store {
     active: Option<Active>,
 }
 #[derive(Clone)]
-struct Active { id: String, revision: u64, hwnd: usize, pid: u32 }
+struct Active { id: String, revision: u64, hwnd: usize, pid: u32, index: u32, count: u32 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PptSource { pub id: String, pub name: String, pub url: String }
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct PptStatus { active: bool, id: String, index: u32 }
+pub struct PptStatus { active: bool, id: String, index: u32, #[serde(default)] mode: String }
 
 pub fn is_ppt(path: &Path) -> bool {
     path.extension().and_then(|s| s.to_str()).is_some_and(|s| matches!(s.to_ascii_lowercase().as_str(), "ppt" | "pptx" | "pps" | "ppsx"))
@@ -105,8 +105,11 @@ pub async fn ppt_status(app: AppHandle, window: WebviewWindow) -> Result<PptStat
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<PptStore>();
         let mut store = state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
-        if store.active.is_none() { return Ok(PptStatus::default()); }
-        serde_json::from_value(request(&mut store,json!({"op":"state"}))?).map_err(|e| e.to_string())
+        let Some(active) = store.active.clone() else { return Ok(PptStatus::default()); };
+        if active.hwnd == 0 { return Ok(PptStatus { active:true, id:active.id, index:active.index, mode:"static".into() }); }
+        let mut status: PptStatus = serde_json::from_value(request(&mut store,json!({"op":"state"}))?).map_err(|e| e.to_string())?;
+        status.mode = "native".into();
+        Ok(status)
     }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
@@ -116,8 +119,18 @@ pub async fn ppt_navigate(app: AppHandle, window: WebviewWindow, id: String, act
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<PptStore>();
         let mut store = state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
-        if !store.active.as_ref().is_some_and(|s| s.id == id) { return Err("PowerPoint chưa trình chiếu.".into()); }
-        serde_json::from_value(request(&mut store,json!({"op":"navigate","id":id,"action":action,"index":index}))?).map_err(|e| e.to_string())
+        let active = store.active.clone().filter(|s| s.id == id).ok_or("PowerPoint chưa trình chiếu.")?;
+        if active.hwnd == 0 {
+            let index = match action.as_str() { "next" => active.index.saturating_add(1), "previous" => active.index.saturating_sub(1), _ => index.unwrap_or(active.index) }.clamp(1,active.count.max(1));
+            let path = source(&store,&id)?;
+            let data = request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":1920}))?;
+            crate::projection::ppt_static_frame(&app,active.revision,data["url"].as_str().ok_or("Không đọc được slide.")?,None)?;
+            if let Some(a) = store.active.as_mut() { a.index = index; }
+            return Ok(PptStatus { active:true,id,index,mode:"static".into() });
+        }
+        let mut status: PptStatus = serde_json::from_value(request(&mut store,json!({"op":"navigate","id":id,"action":action,"index":index}))?).map_err(|e| e.to_string())?;
+        status.mode = "native".into();
+        Ok(status)
     }).await.map_err(|e| e.to_string())?
 }
 pub fn stop(app: &AppHandle, revision: Option<u64>) {
@@ -126,7 +139,7 @@ pub fn stop(app: &AppHandle, revision: Option<u64>) {
         if store.active.as_ref().is_some_and(|a| revision.is_none() || revision == Some(a.revision)) {
             let a = store.active.take().unwrap();
             #[cfg(windows)] platform::hide(&a);
-            let _ = request(&mut store, json!({"op":"stop"}));
+            if a.hwnd != 0 { let _ = request(&mut store, json!({"op":"stop"})); }
         }
     };
 }
@@ -139,13 +152,16 @@ pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: Physical
         let state = app.state::<PptStore>();
         let mut store = state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
         let path = source(&store,id)?;
+        let count = request(&mut store,json!({"op":"info","id":id,"path":path}))?["count"].as_u64().unwrap_or(0).min(u32::MAX as u64) as u32;
+        if count == 0 { return Err("PowerPoint không có slide.".into()); }
+        let index = index.clamp(1,count);
         let before = platform::show_windows();
-        let result = (|| {
+        let result: Result<(), String> = (|| {
             let reply = request(&mut store,json!({"op":"start","id":id,"path":path,"index":index.max(1)}))?;
             let hint = reply["hwnd"].as_i64().unwrap_or(0) as usize;
-            let (hwnd,pid) = platform::new_show(&before,hint)?;
+            let (hwnd,pid) = platform::new_show(&before,hint,reply["name"].as_str().unwrap_or(""))?;
             if !crate::projection::is_current(app, revision) { return Err("Phiên trình chiếu đã thay đổi.".into()); }
-            let active = Active { id:id.into(),revision,hwnd,pid };
+            let active = Active { id:id.into(),revision,hwnd,pid,index,count };
             if let Err(e) = platform::place(&active,pos,size) { platform::hide(&active); return Err(e); }
             store.active = Some(active);
             // PowerPoint may activate the slide window during Run. Return
@@ -153,8 +169,17 @@ pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: Physical
             if let Some(main) = app.get_webview_window("main") { let _ = main.set_focus(); }
             Ok(())
         })();
-        if result.is_err() && store.worker.is_some() { let _ = request(&mut store,json!({"op":"stop"})); }
-        result
+        if let Err(reason) = result {
+            if store.worker.is_some() { let _ = request(&mut store,json!({"op":"stop"})); }
+            if !crate::projection::is_current(app, revision) { return Ok(()); }
+            // Fail closed to PowerPoint-rendered stills, not arbitrary windows or desktop capture.
+            let data = request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":1920}))?;
+            crate::projection::ppt_static_frame(app,revision,data["url"].as_str().ok_or("Không đọc được slide.")?,
+                Some(format!("Đang chiếu slide tĩnh (không animation/video nhúng). {reason}")))?;
+            store.active = Some(Active { id:id.into(),revision,hwnd:0,pid:0,index,count });
+            return Ok(());
+        }
+        Ok(())
     }
 }
 pub fn check_target(app: &AppHandle, pos: PhysicalPosition<i32>, size: PhysicalSize<u32>) -> bool {
@@ -162,7 +187,7 @@ pub fn check_target(app: &AppHandle, pos: PhysicalPosition<i32>, size: PhysicalS
     {
         let state = app.state::<PptStore>();
         let Ok(store) = state.0.try_lock() else { return true; };
-        if let Some(a) = &store.active { return platform::valid_target(a,pos,size); }
+        if let Some(a) = &store.active { return a.hwnd == 0 || platform::valid_target(a,pos,size); }
     }
     let _ = (app,pos,size);
     true
@@ -174,7 +199,7 @@ mod platform {
     use std::{io::{BufRead, BufReader, Write}, os::windows::process::CommandExt,
         process::{Child, ChildStdin, Command, Stdio}, sync::mpsc, thread, time::Duration};
     use windows_sys::Win32::{Foundation::{BOOL, HWND, LPARAM, RECT},
-        UI::WindowsAndMessaging::{EnumWindows, GetClassNameW, GetWindowThreadProcessId, GetWindowRect, GetWindowLongPtrW,
+        UI::WindowsAndMessaging::{EnumWindows, EnumChildWindows, GetAncestor, GetForegroundWindow, GetClassNameW, GetWindowTextW, IsWindowVisible, GA_ROOT, GetWindowThreadProcessId, GetWindowRect, GetWindowLongPtrW,
             SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, IsWindow, HWND_TOPMOST, GWL_STYLE, WS_CAPTION, WS_THICKFRAME,
             WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX, WS_POPUP, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_HIDEWINDOW, SWP_SHOWWINDOW, SW_HIDE}};
     pub struct Worker { pub broken: bool, child: Child, input: Option<ChildStdin>, output: mpsc::Receiver<String> }
@@ -228,12 +253,37 @@ mod platform {
         let pid=pid(hwnd);
         pid != 0 && crate::inventory::is_powerpoint_process(pid)
     }
+    fn class_name(hwnd:usize)->String {
+        let mut buf=[0u16;256];
+        let n=unsafe { GetClassNameW(hwnd as HWND,buf.as_mut_ptr(),buf.len() as i32) };
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+    fn title(hwnd:usize)->String {
+        let mut buf=[0u16;1024];
+        let n=unsafe { GetWindowTextW(hwnd as HWND,buf.as_mut_ptr(),buf.len() as i32) };
+        String::from_utf16_lossy(&buf[..n.max(0) as usize])
+    }
+    fn screen_class(hwnd:usize)->bool { class_name(hwnd).eq_ignore_ascii_case("screenClass") }
+    unsafe extern "system" fn has_screen_child(hwnd:HWND,data:LPARAM)->BOOL {
+        if screen_class(hwnd as usize) {
+            *(data as *mut bool)=true;
+            return 0;
+        }
+        1
+    }
+    fn slideshow_window(hwnd:usize,deck:&str)->bool {
+        if screen_class(hwnd) { return true; }
+        let mut child=false;
+        unsafe { EnumChildWindows(hwnd as HWND,Some(has_screen_child),(&mut child as *mut bool) as LPARAM); }
+        if child { return true; }
+        let title=title(hwnd).to_lowercase();
+        let deck=deck.to_lowercase();
+        // Localized titles are only a secondary signal and must identify our deck.
+        !deck.is_empty() && title.contains(&deck) && ["slide show","slideshow","trình chiếu","diaporama","bildschirmpräsentation"].iter().any(|s|title.contains(*s))
+    }
     unsafe extern "system" fn enumerate(hwnd:HWND, data:LPARAM) -> BOOL {
-        let mut name=[0u16;128];
-        let n=GetClassNameW(hwnd,name.as_mut_ptr(),name.len() as i32);
-        if n>0 && String::from_utf16_lossy(&name[..n as usize]).eq_ignore_ascii_case("screenClass") {
-            let list=&mut *(data as *mut Vec<usize>);
-            list.push(hwnd as usize);
+        if IsWindowVisible(hwnd)!=0 {
+            (&mut *(data as *mut Vec<usize>)).push(hwnd as usize);
         }
         1
     }
@@ -242,15 +292,28 @@ mod platform {
         unsafe { EnumWindows(Some(enumerate),(&mut v as *mut Vec<usize>) as LPARAM); }
         v.retain(|&h|powerpoint(h)); v
     }
-    pub fn new_show(before:&[usize], hint:usize) -> Result<(usize,u32),String> {
-        for _ in 0..30 {
-            if hint != 0 && !before.contains(&hint) && powerpoint(hint) && show_windows().contains(&hint) { return Ok((hint,pid(hint))); }
-            let new:Vec<_>=show_windows().into_iter().filter(|h|!before.contains(h)).collect();
-            if new.len()==1 { return Ok((new[0],pid(new[0]))); }
-            if new.len()>1 { break; }
+    fn root(hwnd:usize)->usize {
+        if hwnd==0 { return 0; }
+        unsafe { GetAncestor(hwnd as HWND,GA_ROOT) as usize }
+    }
+    pub fn new_show(before:&[usize], hint:usize, deck:&str) -> Result<(usize,u32),String> {
+        let hint=root(hint);
+        for _ in 0..40 {
+            let visible=show_windows();
+            // COM's explicit HWND is authoritative, but never move a previously
+            // visible window or a process that is not PowerPoint.
+            if hint != 0 && !before.contains(&hint) && visible.contains(&hint) { return Ok((hint,pid(hint))); }
+            let candidates:Vec<_>=visible.into_iter().filter(|h|!before.contains(h) && slideshow_window(*h,deck)).collect();
+            if candidates.len()==1 { return Ok((candidates[0],pid(candidates[0]))); }
+            if candidates.len()>1 {
+                let foreground=root(unsafe { GetForegroundWindow() as usize });
+                let matching:Vec<_>=candidates.into_iter().filter(|h| !deck.is_empty() && title(*h).to_lowercase().contains(&deck.to_lowercase())).collect();
+                if matching.len()==1 && matching[0]==foreground { return Ok((foreground,pid(foreground))); }
+                break;
+            }
             thread::sleep(Duration::from_millis(50));
         }
-        Err("Không xác định được cửa sổ Slide Show riêng của PowerPoint.".into())
+        Err("Không nhận diện được cửa sổ Slide Show riêng của PowerPoint.".into())
     }
     fn still_same(a:&Active)->bool { unsafe { IsWindow(a.hwnd as HWND)!=0 && pid(a.hwnd)==a.pid } }
     pub fn hide(a:&Active) { if still_same(a) { unsafe { ShowWindowAsync(a.hwnd as HWND,SW_HIDE); } } }

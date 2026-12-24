@@ -14,6 +14,8 @@ pub struct Frame {
     fit: String,
     volume: Option<f64>,
     slide: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ppt_image: Option<String>,
 }
 impl Frame {
     fn validate(&self) -> Result<(), String> {
@@ -105,6 +107,20 @@ fn wait_until(mut check: impl FnMut() -> Result<(), String>) -> Result<(), Strin
 pub fn is_current(app: &AppHandle, revision: u64) -> bool {
     lock(app).lock().is_ok_and(|p| p.revision == revision && p.display.is_some())
 }
+// Only the PowerPoint backend can publish a fallback slide. Keep the
+// current projection revision and reject writes from stopped/switched decks.
+pub fn ppt_static_frame(app: &AppHandle, revision: u64, url: &str, notice: Option<String>) -> Result<(), String> {
+    if !url.starts_with("data:image/png;base64,") || url.len() > MAX_IMAGE_URL { return Err("Ảnh slide không hợp lệ.".into()); }
+    {
+        let state = lock(app);
+        let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
+        if p.revision != revision || !p.ready { return Err("Phiên trình chiếu đã thay đổi.".into()); }
+        let f = p.presented.as_mut().filter(|f| f.revision == revision && f.frame.kind == "ppt").ok_or("Không còn chiếu PowerPoint.")?;
+        f.frame.ppt_image = Some(url.into());
+        if notice.is_some() { p.error = notice; }
+    }
+    app.emit_to(LABEL,"ppt-static-frame",serde_json::json!({"revision":revision,"url":url})).map_err(|e| e.to_string())
+}
 fn fail_output(app: &AppHandle, revision: u64, message: String) {
     let next = {
         let state = lock(app);
@@ -125,6 +141,7 @@ pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id:
     require(&window, "main")?;
     if !cfg!(windows) { return Err("Pilot projection requires Windows.".into()); }
     frame.validate()?;
+    frame.ppt_image = None;
     if frame.kind == "ppt" {
         crate::powerpoint::validate(&app, frame.data_url.as_deref().ok_or("Missing PowerPoint")?)?;
     }
@@ -380,13 +397,13 @@ mod tests {
 
     #[test]
     fn validates_local_images_video_tokens_and_test_frames() {
-        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None, slide: None };
+        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None, slide: None, ppt_image: None };
         assert!(valid.validate().is_ok());
         let remote = Frame { data_url: Some("https://example.com/a.png".into()), ..valid.clone() };
         assert!(remote.validate().is_err());
         let svg = Frame { data_url: Some("data:image/svg+xml;base64,AAAA".into()), ..valid.clone() };
         assert!(svg.validate().is_err());
-        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None, slide: None };
+        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None, slide: None, ppt_image: None };
         assert!(test.validate().is_ok());
         assert!(Frame { kind:"video".into(), ..test.clone() }.validate().is_err());
         assert!(Frame { kind:"video".into(), data_url: Some("f467b0d2-5b97-4d06-a099-27221b17ee12".into()), ..test }.validate().is_ok());
