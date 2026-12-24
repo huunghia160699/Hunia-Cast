@@ -28,7 +28,7 @@ function App() {
     if (!desktop) return;
     let alive = true;
     const poll = async () => {
-      try { const status = await native.projectionStatus(); if (alive) setProjection(status); } catch { /* app shutting down */ }
+      try { const status = await native.projectionStatus(); if (alive) { setProjection(status); if (status.error) setNotice(status.error); } } catch { /* app shutting down */ }
     };
     void poll();
     const timer = window.setInterval(() => void poll(), 600);
@@ -164,6 +164,7 @@ function App() {
   async function startProjection(kind: ProjectionFrame['kind']) {
     if (!chosenDisplay || projectionBusy) return;
     setProjectionBusy(true);
+    setNotice('');
     try {
       let dataUrl: string | null = null;
       if (kind === 'image') {
@@ -178,7 +179,9 @@ function App() {
         });
       }
       await native.projectionStart(chosenDisplay.id, { kind, dataUrl, fit });
-      setProjection(await native.projectionStatus());
+      const status = await native.projectionStatus();
+      setProjection(status);
+      if (status.error) setNotice(status.error);
     } catch (e) { setNotice('Trình chiếu: ' + errorMessage(e)); }
     finally { setProjectionBusy(false); }
   }

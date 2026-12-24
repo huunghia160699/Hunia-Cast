@@ -1,6 +1,6 @@
 //! Pilot: a dedicated borderless output window for a still image or test pattern.
 use serde::{Deserialize, Serialize};
-use std::sync::Mutex;
+use std::{sync::Mutex, thread, time::Duration};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 const LABEL: &str = "projection";
@@ -35,9 +35,9 @@ impl Frame {
 pub struct OutputFrame { revision: u64, frame: Frame }
 #[derive(Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct Status { active: bool, ready: bool, display_id: Option<String>, kind: Option<String> }
+pub struct Status { active: bool, ready: bool, display_id: Option<String>, kind: Option<String>, error: Option<String> }
 #[derive(Default)]
-pub struct Projection { revision: u64, display: Option<String>, frame: Option<Frame>, ready: bool }
+pub struct Projection { revision: u64, display: Option<String>, frame: Option<Frame>, ready: bool, error: Option<String> }
 pub type ProjectionState = Mutex<Projection>;
 fn lock(app: &AppHandle) -> tauri::State<'_, ProjectionState> { app.state::<ProjectionState>() }
 fn require(window: &WebviewWindow, label: &str) -> Result<(), String> {
@@ -57,20 +57,45 @@ fn monitor_bounds(app: &AppHandle, id: &str) -> Result<(PhysicalPosition<i32>, P
 fn clear(app: &AppHandle) {
     if let Ok(mut state) = lock(app).lock() {
         state.revision = state.revision.wrapping_add(1);
-        state.display = None; state.frame = None; state.ready = false;
+        state.display = None; state.frame = None; state.ready = false; state.error = None;
     }
     if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
 }
-fn output_on_target(app: &AppHandle, window: &WebviewWindow, id: &str) -> Result<(), String> {
+fn window_on_monitor(app: &AppHandle, window: &WebviewWindow, id: &str) -> Result<(), String> {
     let (pos, size) = monitor_bounds(app, id)?;
-    let actual = window.outer_position().map_err(|e| e.to_string())?;
-    let actual_size = window.outer_size().map_err(|e| e.to_string())?;
-    // Allow one pixel rounding on a fractional-DPI display, never an entirely different monitor.
-    if (actual.x as i64 - pos.x as i64).abs() > 1 || (actual.y as i64 - pos.y as i64).abs() > 1
-        || (actual_size.width as i64 - size.width as i64).abs() > 1 || (actual_size.height as i64 - size.height as i64).abs() > 1 {
-        return Err("Không đặt được cửa sổ đúng kích thước máy chiếu.".into());
+    let actual = window.current_monitor().map_err(|e| e.to_string())?
+        .ok_or("Windows chưa xác định được màn hình của cửa sổ chiếu.")?;
+    if actual.position() != &pos || actual.size() != &size {
+        let p = actual.position(); let s = actual.size();
+        return Err(format!("Cửa sổ chưa nằm trên máy chiếu đã chọn. Đích ({}, {}) {}×{}; hiện tại ({}, {}) {}×{}.", pos.x, pos.y, size.width, size.height, p.x, p.y, s.width, s.height));
     }
     Ok(())
+}
+fn output_on_target(app: &AppHandle, window: &WebviewWindow, id: &str) -> Result<(), String> {
+    window_on_monitor(app, window, id)?;
+    if !window.is_fullscreen().map_err(|e| e.to_string())? {
+        return Err("Windows chưa chuyển cửa sổ máy chiếu sang chế độ toàn màn hình.".into());
+    }
+    Ok(())
+}
+fn wait_until(mut check: impl FnMut() -> Result<(), String>) -> Result<(), String> {
+    // Tauri/Win32 queue position/DPI/fullscreen messages asynchronously.
+    // Do not compare the first rectangle returned immediately after a resize.
+    let mut last_error = String::new();
+    for _ in 0..30 {
+        match check() { Ok(()) => return Ok(()), Err(e) => last_error = e }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Err(last_error)
+}
+fn fail_output(app: &AppHandle, revision: u64, message: String) {
+    let state = lock(app);
+    if let Ok(mut p) = state.lock() {
+        if p.revision != revision { return; }
+        if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
+        p.revision = p.revision.wrapping_add(1);
+        p.display = None; p.frame = None; p.ready = false; p.error = Some(message);
+    };
 }
 
 #[tauri::command]
@@ -86,13 +111,25 @@ pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id:
         let out = if let Some(w) = app.get_webview_window(LABEL) { w } else {
             WebviewWindowBuilder::new(&app, LABEL, WebviewUrl::App("index.html".into()))
                 .title("Hunia Cast Output").visible(false).decorations(false)
-                .resizable(false).skip_taskbar(true).always_on_top(true).focused(false)
+                .resizable(true).skip_taskbar(true).always_on_top(true).focused(false)
                 .build().map_err(|e| e.to_string())?
         };
-        out.set_position(pos).map_err(|e| e.to_string())?;
-        out.set_size(size).map_err(|e| e.to_string())?;
-        out.set_position(pos).map_err(|e| e.to_string())?;
-        output_on_target(&app, &out, &display_id)?;
+        out.set_fullscreen(false).map_err(|e| e.to_string())?;
+        wait_until(|| {
+            if out.is_fullscreen().map_err(|e| e.to_string())? {
+                Err("Đang thoát chế độ toàn màn hình cũ.".into())
+            } else { Ok(()) }
+        })?;
+        out.set_resizable(true).map_err(|e| e.to_string())?;
+        // Move a small hidden window into the center of the physical target first.
+        // The OS then chooses the corresponding monitor for borderless fullscreen.
+        let w = size.width.min(640); let h = size.height.min(480);
+        let center = PhysicalPosition::new(pos.x + ((size.width - w) / 2) as i32, pos.y + ((size.height - h) / 2) as i32);
+        out.set_size(PhysicalSize::new(w, h)).map_err(|e| e.to_string())?;
+        out.set_position(center).map_err(|e| e.to_string())?;
+        wait_until(|| window_on_monitor(&app, &out, &display_id))?;
+        out.set_fullscreen(true).map_err(|e| e.to_string())?;
+        wait_until(|| output_on_target(&app, &out, &display_id))?;
         let revision = {
             let state = lock(&app);
             let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
@@ -117,27 +154,37 @@ pub fn projection_frame(app: AppHandle, window: WebviewWindow) -> Result<Option<
 #[tauri::command]
 pub async fn projection_ready(app: AppHandle, window: WebviewWindow, revision: u64) -> Result<(), String> {
     require(&window, LABEL)?;
-    let state = lock(&app);
-    let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
-    if p.revision != revision || p.ready { return Ok(()); }
-    let Some(id) = p.display.as_ref() else { return Ok(()); };
-    output_on_target(&app, &window, id)?;
-    window.show().map_err(|e| e.to_string())?;
-    p.ready = true;
+    let id = {
+        let state = lock(&app);
+        let p = state.lock().map_err(|_| "Projection state unavailable")?;
+        if p.revision != revision || p.ready { return Ok(()); }
+        let Some(id) = p.display.clone() else { return Ok(()); }; id
+    };
+    if let Err(e) = wait_until(|| output_on_target(&app, &window, &id)) {
+        fail_output(&app, revision, e.clone()); return Err(e);
+    }
+    {
+        let state = lock(&app);
+        let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
+        // Stop or a newer frame may have arrived while fullscreen was settling.
+        if p.revision != revision || p.display.as_deref() != Some(id.as_str()) { return Ok(()); }
+        window.show().map_err(|e| e.to_string())?;
+        p.ready = true;
+    }
     Ok(())
 }
 
 #[tauri::command]
 pub fn projection_status(app: AppHandle, window: WebviewWindow) -> Result<Status, String> {
     require(&window, "main")?;
-    let (display, ready, kind) = {
-        let state = lock(&app); let p = state.lock().map_err(|_| "Projection state unavailable")?;
-        (p.display.clone(), p.ready, p.frame.as_ref().map(|f| f.kind.clone()))
+    let (display, ready, kind, error) = {
+        let state = lock(&app); let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
+        (p.display.clone(), p.ready, p.frame.as_ref().map(|f| f.kind.clone()), p.error.take())
     };
-    let Some(id) = display else { return Ok(Status::default()); };
+    let Some(id) = display else { return Ok(Status { error, ..Status::default() }); };
     let valid = app.get_webview_window(LABEL).is_some_and(|w| monitor_bounds(&app, &id).is_ok() && (!ready || output_on_target(&app, &w, &id).is_ok()));
-    if !valid { clear(&app); return Ok(Status::default()); }
-    Ok(Status { active: true, ready, display_id: Some(id), kind })
+    if !valid { clear(&app); return Ok(Status { error: Some("Màn hình đầu ra đã thay đổi hoặc mất kết nối. Đã dừng trình chiếu.".into()), ..Status::default() }); }
+    Ok(Status { active: true, ready, display_id: Some(id), kind, error })
 }
 
 #[tauri::command]
@@ -155,6 +202,17 @@ pub fn close_output(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn waits_for_transient_window_state() {
+        let mut attempts = 0;
+        let result = wait_until(|| {
+            attempts += 1;
+            if attempts < 3 { Err("pending".into()) } else { Ok(()) }
+        });
+        assert_eq!(attempts, 3);
+        assert!(result.is_ok());
+    }
+
     #[test]
     fn validates_only_local_images_or_test_frames() {
         let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into() };

@@ -50,6 +50,9 @@ test('projection uses a dedicated output surface and excludes the primary monito
   assert.match(rust, /primary\.position\(\) != p/);
   assert.match(rust, /visible\(false\)/);
   assert.match(rust, /projection_ready/);
+  assert.match(rust, /set_fullscreen\(true\)/);
+  assert.match(rust, /wait_until/);
+  assert.match(rust, /current_monitor/);
   assert.match(rust, /projection_stop/);
   const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
   assert.match(ui, /getCurrentWindow\(\)\.label === 'projection'/);

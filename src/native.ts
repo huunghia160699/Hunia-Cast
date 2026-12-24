@@ -4,7 +4,7 @@ export interface AppWindow { id: string; title: string; appName: string; pid: nu
 export interface Preferences { autoCheckUpdates: boolean; showMinimized: boolean; refreshSeconds: number }
 export interface UpdateConfiguration { configured: boolean; channel: string; version: string }
 export type ProjectionFrame = { kind: 'image' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover' };
-export interface ProjectionStatus { active: boolean; ready: boolean; displayId: string | null; kind: ProjectionFrame['kind'] | null }
+export interface ProjectionStatus { active: boolean; ready: boolean; displayId: string | null; kind: ProjectionFrame['kind'] | null; error?: string | null }
 export interface OutputFrame { revision: number; frame: ProjectionFrame }
 export interface UpdateInfo { available: boolean; version: string | null; notes: string | null }
 export const defaults: Preferences = { autoCheckUpdates: true, showMinimized: true, refreshSeconds: 5 };
