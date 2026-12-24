@@ -6,18 +6,22 @@ use std::{
     net::{TcpListener, TcpStream}, path::PathBuf, sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}},
     thread, time::Duration,
 };
-use tauri::{AppHandle, Manager, WebviewWindow};
+use tauri::{AppHandle, Manager, Emitter, WebviewWindow};
+use base64::Engine;
 
 #[derive(Clone)]
 struct Source { path: PathBuf, mime: &'static str }
 #[derive(Default)]
-struct Registry { sources: HashMap<String, Source>, port: Option<u16> }
+struct Registry { sources: HashMap<String, Source>, port: Option<u16>, dropped: HashMap<String, PathBuf> }
 #[derive(Clone, Default)]
 pub struct VideoStore(Arc<Mutex<Registry>>);
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoSource { id: String, name: String, url: String }
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DroppedSource { id: String, name: String, url: String, kind: &'static str }
 
 pub fn valid_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().enumerate().all(|(i,c)| if [8,13,18,23].contains(&i) { c == b'-' } else { c.is_ascii_hexdigit() })
@@ -69,6 +73,11 @@ pub async fn video_pick(app: AppHandle, window: WebviewWindow, id: String) -> Re
         let owner = window.hwnd().map_err(|e| e.to_string())?.0 as usize;
         let selected = tauri::async_runtime::spawn_blocking(move || pick_path(owner)).await.map_err(|e| e.to_string())??;
         let Some(path) = selected else { return Ok(None); };
+        register_video(&app, id, path).map(Some)
+    }
+}
+
+fn register_video(app: &AppHandle, id: String, path: PathBuf) -> Result<VideoSource, String> {
         let path = path.canonicalize().map_err(|e| e.to_string())?;
         let mime = mime(&path).ok_or("Định dạng video không được hỗ trợ.")?;
         let file = File::open(&path).map_err(|e| e.to_string())?;
@@ -88,8 +97,48 @@ pub async fn video_pick(app: AppHandle, window: WebviewWindow, id: String) -> Re
             }
         };
         data.sources.insert(id.clone(), Source { path, mime });
-        Ok(Some(VideoSource { url: url(port, &id), id, name }))
+        Ok(VideoSource { url: url(port, &id), id, name })
+}
+fn image_mime(path: &std::path::Path) -> Option<&'static str> {
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"), "jpg" | "jpeg" => Some("image/jpeg"), "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"), "bmp" => Some("image/bmp"), _ => None,
     }
+}
+// Only paths delivered by Tauri's native drop event may be imported by this
+// command. The renderer cannot register an arbitrary filesystem path.
+pub fn record_drop(app: &AppHandle, paths: &[PathBuf]) {
+    let store = app.state::<VideoStore>();
+    let keys = if let Ok(mut data) = store.inner().0.lock() {
+        if data.dropped.len() > 256 { data.dropped.clear(); }
+        paths.iter().take(100).map(|path| {
+            let key = path.to_string_lossy().into_owned();
+            data.dropped.insert(key.clone(), path.clone());
+            key
+        }).collect::<Vec<_>>()
+    } else { return; };
+    let _ = app.emit_to("main", "media-dropped", keys);
+}
+#[tauri::command]
+pub async fn media_import_dropped(app: AppHandle, window: WebviewWindow, id: String, path: String) -> Result<DroppedSource, String> {
+    if window.label() != "main" || !valid_id(&id) { return Err("Invalid drop request".into()); }
+    let path = {
+        let store = app.state::<VideoStore>();
+        let mut data = store.inner().0.lock().map_err(|_| "Media store unavailable")?;
+        data.dropped.remove(&path).ok_or("Tệp chưa được kéo thả vào ứng dụng.")?
+    };
+    if mime(&path).is_some() {
+        let video = register_video(&app, id, path)?;
+        return Ok(DroppedSource { id: video.id, name: video.name, url: video.url, kind: "video" });
+    }
+    let mime = image_mime(&path).ok_or("Chỉ hỗ trợ tệp ảnh hoặc video.")?;
+    let mut data = Vec::new();
+    File::open(&path).map_err(|e| e.to_string())?.take(16 * 1024 * 1024 + 1)
+        .read_to_end(&mut data).map_err(|e| e.to_string())?;
+    if data.is_empty() || data.len() > 16 * 1024 * 1024 { return Err("Ảnh phải nhỏ hơn 16 MB.".into()); }
+    let name = path.file_name().ok_or("Invalid filename")?.to_string_lossy().into_owned();
+    let url = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(data));
+    Ok(DroppedSource { id, name, url, kind: "image" })
 }
 
 fn serve(listener: TcpListener, registry: Arc<Mutex<Registry>>) {
@@ -209,3 +258,4 @@ mod tests {
         assert!(!valid_id("../private.mp4"));
     }
 }
+

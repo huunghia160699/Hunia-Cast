@@ -12,9 +12,11 @@ pub struct Frame {
     kind: String,
     data_url: Option<String>,
     fit: String,
+    volume: Option<f64>,
 }
 impl Frame {
     fn validate(&self) -> Result<(), String> {
+        if self.volume.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) { return Err("Invalid video volume".into()); }
         if !matches!(self.fit.as_str(), "contain" | "cover") { return Err("Invalid fit mode".into()); }
         match self.kind.as_str() {
             "test" | "black" if self.data_url.is_none() => Ok(()),
@@ -225,7 +227,7 @@ pub async fn projection_ready(app: AppHandle, window: WebviewWindow, revision: u
         if p.frame.is_none() { return Ok(()); }
         if !p.ready { window.show().map_err(|e| e.to_string())?; }
         if let Some(frame) = p.frame.take() {
-            p.video = if frame.kind == "video" { Some(VideoPlayback { revision, paused: true, volume: 1.0, ..VideoPlayback::default() }) } else { None };
+            p.video = if frame.kind == "video" { Some(VideoPlayback { revision, paused: true, volume: frame.volume.unwrap_or(1.0), ..VideoPlayback::default() }) } else { None };
             p.presented = Some(OutputFrame { revision, frame });
             p.ready = true;
         }
@@ -327,18 +329,19 @@ mod tests {
 
     #[test]
     fn validates_local_images_video_tokens_and_test_frames() {
-        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into() };
+        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None };
         assert!(valid.validate().is_ok());
         let remote = Frame { data_url: Some("https://example.com/a.png".into()), ..valid.clone() };
         assert!(remote.validate().is_err());
         let svg = Frame { data_url: Some("data:image/svg+xml;base64,AAAA".into()), ..valid.clone() };
         assert!(svg.validate().is_err());
-        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into() };
+        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None };
         assert!(test.validate().is_ok());
         assert!(Frame { kind:"video".into(), ..test.clone() }.validate().is_err());
         assert!(Frame { kind:"video".into(), data_url: Some("f467b0d2-5b97-4d06-a099-27221b17ee12".into()), ..test }.validate().is_ok());
     }
 }
+
 
 
 

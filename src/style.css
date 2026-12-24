@@ -199,3 +199,34 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 .video-transport { display: flex; align-items: center; gap: 7px; flex: none; padding: 4px 0; margin-top: 4px; border-top: 1px solid var(--line); }
 .video-transport input[type=range] { accent-color: var(--accent); height: 4px; cursor: pointer; }
 .video-transport .volume { width: 66px; }
+
+
+/* Compact workspace: sources span both the preview and the audio cues. */
+.shell main { overflow: hidden; }
+.workspace { min-height: 0; grid-template-rows: minmax(0, 1fr); }
+.sources { height: 100%; min-height: 0; }
+.control-column { min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.output { flex: 1; min-height: 170px; padding: 0 8px 5px; }
+.output-device-bar { min-height: 34px; display: flex; flex: none; align-items: center; justify-content: flex-end; }
+.output-device-bar .header-actions { height: 30px; gap: 3px; }
+.output-device-bar .display-picker { height: 26px; }
+.output-device-bar .top-icon { width: 27px; height: 27px; }
+.output-controls { min-height: 26px; margin-top: 4px; }
+.projection-toolbar { margin-top: 3px; }
+.preview-stage { min-height: 80px; }
+.preview-media { pointer-events: none; }
+.playback-stack { flex: none; background: var(--panel); border-top: 1px solid var(--line); padding: 2px 8px 6px; }
+.media-transport { display: grid; grid-template-columns: 64px 27px 26px 73px minmax(35px, 1fr) 25px 15px 70px 32px; align-items: center; gap: 5px; height: 33px; min-width: 0; border-bottom: 1px solid var(--line); }
+.media-transport .transport-play { height: 26px; width: 26px; }
+.transport-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: #c5c5c5; }
+.media-transport .seek, .media-transport .volume { min-width: 0; width: 100%; margin: 0; accent-color: var(--accent); height: 4px; }
+.media-transport .time { font-size: 10px; }
+.transport-spacer { width: 25px; }
+.playback-stack .soundboard { border: 0; background: none; padding: 0; }
+.playback-stack .soundboard .panel-head { min-height: 30px; }
+.playback-stack .sound-grid { grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); gap: 4px; }
+.playback-stack .sound-pad { height: 30px; }
+@media(max-width:960px) {
+  .media-transport { grid-template-columns: 55px 26px 23px 62px minmax(30px,1fr) 23px 14px 49px 29px; gap: 3px; }
+  .playback-stack .sound-grid { grid-template-columns: repeat(auto-fill,minmax(105px,1fr)); }
+}

@@ -15,6 +15,13 @@ fn main() {
         .manage(Mutex::new(()))
         .manage(projection::ProjectionState::default())
         .manage(video::VideoStore::default())
+        .on_webview_event(|webview, event| {
+            if webview.label() == "main" {
+                if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                    video::record_drop(webview.app_handle(), paths);
+                }
+            }
+        })
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 projection::close_output(window.app_handle());
@@ -37,6 +44,7 @@ fn main() {
             projection::projection_rejected,
             projection::projection_status,
             video::video_pick,
+            video::media_import_dropped,
             projection::projection_video_control,
             projection::projection_video_report,
             projection::projection_stop
@@ -44,6 +52,7 @@ fn main() {
         .run(tauri::generate_context!())
         .expect("Hunia Cast could not start");
 }
+
 
 
 

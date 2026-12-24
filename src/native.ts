@@ -3,8 +3,9 @@ export interface Display { id: string; name: string; x: number; y: number; width
 export interface AppWindow { id: string; title: string; appName: string; pid: number; minimized: boolean }
 export interface Preferences { showMinimized: boolean; refreshSeconds: number }
 export interface UpdateConfiguration { configured: boolean; development: boolean; channel: string; version: string }
-export type ProjectionFrame = { kind: 'image' | 'video' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover' };
+export type ProjectionFrame = { kind: 'image' | 'video' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number };
 export interface VideoSource { id: string; name: string; url: string }
+export interface DroppedSource { id: string; name: string; url: string; kind: 'image' | 'video' }
 export interface VideoPlayback { revision: number; time: number; duration: number; paused: boolean; volume: number; ended: boolean; error?: string | null }
 export interface VideoControl { revision: number; action: 'play' | 'pause' | 'seek' | 'volume'; value?: number | null }
 export interface ProjectionStatus { active: boolean; ready: boolean; displayId: string | null; kind: ProjectionFrame['kind'] | null; error?: string | null; video?: VideoPlayback | null; videoUrl?: string | null }
@@ -13,6 +14,7 @@ export interface UpdateInfo { available: boolean; version: string | null; notes:
 export const defaults: Preferences = { showMinimized: true, refreshSeconds: 5 };
 export const desktop = isTauri();
 export const native = {
+  importDropped: (id: string, path: string) => invoke<DroppedSource>('media_import_dropped', { id, path }),
   videoPick: (id: string) => invoke<VideoSource | null>('video_pick', { id }),
   projectionVideoControl: (revision: number, action: VideoControl['action'], value?: number) => invoke<void>('projection_video_control', { revision, action, value: value ?? null }),
   projectionVideoReport: (playback: VideoPlayback) => invoke<void>('projection_video_report', { playback }),
@@ -33,6 +35,7 @@ export const native = {
   installUpdate: (expectedVersion: string) => invoke<void>('install_update', { expectedVersion }),
 };
 export const identity = (w: AppWindow) => w.id + ':' + w.pid;
+
 
 
 

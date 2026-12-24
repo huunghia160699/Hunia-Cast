@@ -35,7 +35,7 @@ test('desktop dev starts Vite without recursion and ignores Rust build output', 
 
 test('local image/video and soundboard use blob URLs without remote media access', () => {
   const app = json('src-tauri/tauri.conf.json').app;
-  assert.equal(app.windows[0].dragDropEnabled, false);
+  assert.equal(app.windows[0].dragDropEnabled, true);
   const csp = app.security.csp;
   assert.match(csp, /img-src 'self' data: blob:/);
   assert.match(csp, /media-src 'self' blob:/);
@@ -123,5 +123,23 @@ test('videos are loaded from explicitly selected local files using a range-capab
   assert.match(view, /projection-cleared/);
   assert.match(view, /onLoadedData=\{pending/);
   assert.match(ui, /Thêm video/);
-  assert.match(ui, /Tua video đang chiếu/);
+  assert.match(ui, /<Transport label="Video"/);
+});
+
+
+
+test('native file drops are authorized by the OS and video/audio transports share one control style', () => {
+  const backend = readFileSync(new URL('../src-tauri/src/video.rs', import.meta.url),'utf8');
+  const main = readFileSync(new URL('../src-tauri/src/main.rs', import.meta.url),'utf8');
+  const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  const sound = readFileSync(new URL('../src/soundboard.tsx', import.meta.url),'utf8');
+  const view = readFileSync(new URL('../src/projection.tsx', import.meta.url),'utf8');
+  assert.match(main, /DragDropEvent\::Drop/);
+  assert.match(backend, /data\.dropped\.remove\(&path\)/);
+  assert.match(ui, /media-dropped/);
+  assert.match(ui, /onVolume=\{setVideoVolume\}/);
+  assert.match(view, /video\.muted = video\.volume === 0/);
+  assert.match(ui, /<Transport label="Video"/);
+  assert.match(sound, /<Transport label="Âm thanh"/);
+  assert.doesNotMatch(ui, /<footer>|<header className="topbar">|controls=\{!isLiveVideoPreview\}/);
 });

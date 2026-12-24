@@ -9,7 +9,7 @@ Windows presentation studio · Alpha 0.1.0-alpha.1
 - Real local monitor inventory (resolution, scale, primary/secondary).
 - Windows top-level application window inventory (HWND + PID, title, process name, minimized state); filters hidden, cloaked and tool windows, excludes Hunia Cast.
 - On-demand executable icon extraction; packaged apps or inaccessible processes may show a generic icon.
-- Single-screen control UI: source list, display selection, local image/video preview, and configurable soundboard with local file playback, pause, stop, seek, loop and volume. Settings use a modal. Output supports still images, local videos and a test pattern on a selected secondary display, with blackout and stop. Video files are selected using the native video picker and streamed directly from disk via an authenticated loopback URL; playback, seek and volume controls remain on the laptop. MP4 (H.264/AAC) and WebM are recommended; other containers depend on installed WebView2 codecs. Drag-and-drop currently supports images; use Add video for video files. No application/window capture yet. Media and soundboard files are session-only; add your own files.
+- Single-screen control UI: source list, display selection, local image/video preview, and configurable soundboard with local file playback, pause, stop, seek, loop and volume. Settings use a modal. Output supports still images, local videos and a test pattern on a selected secondary display, with blackout and stop. Video files are selected using the native video picker and streamed directly from disk via a token-protected loopback URL; playback, seek and volume controls remain on the laptop. MP4 (H.264/AAC) and WebM are recommended; other containers depend on installed WebView2 codecs. Drag images and videos from Windows File Explorer into the application, or use the file pickers. Video and audio use aligned external playback and volume controls; the audience video has no player controls. No application/window capture yet. Media and soundboard files are session-only; add your own files.
 - Local preferences and rotating diagnostic log.
 - Separate alpha updater with Vercel Blob endpoint, public-key verification, manual check and explicit install confirmation in release builds only.
 - Four CI workflows. Installer is only built manually.
@@ -33,4 +33,5 @@ Installer: `npm run build:installer` or GitHub Actions **Build Installer**. No s
 ## Architecture
 
 React/TypeScript/Vite · Tauri 2 · Rust · windows-sys/Win32. No application capture engine yet. Alpha 0.2 will introduce Windows Graphics Capture and a dedicated GPU output surface. The source does not use Seelen UI or ExtendScreen source files; no upstream proprietary asset was copied. Hunia UI remains unchanged. See [provenance](docs/PROVENANCE.md).
+
 

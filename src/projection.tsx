@@ -43,7 +43,7 @@ export function ProjectionView() {
         if (payload.action === 'play') { if (video.ended) video.currentTime = 0; void play(video, payload.revision); }
         if (payload.action === 'pause') video.pause();
         if (payload.action === 'seek' && Number.isFinite(video.duration)) video.currentTime = Math.min(payload.value ?? 0, video.duration);
-        if (payload.action === 'volume') video.volume = Math.max(0, Math.min(1, payload.value ?? 1));
+        if (payload.action === 'volume') { video.volume = Math.max(0, Math.min(1, payload.value ?? 1)); video.muted = video.volume === 0; }
         report(video, payload.revision);
       }),
     ];
@@ -99,9 +99,10 @@ export function ProjectionView() {
       const pending = layers.pending?.revision === data.revision;
       return <div key={data.revision} className={'audience-layer' + (pending ? ' pending' : '')} aria-hidden={pending}>
         {frame.kind === 'image' && frame.dataUrl && <img src={frame.dataUrl} style={{objectFit: frame.fit}} alt="" onLoad={pending ? e => void reveal(e.currentTarget, data) : undefined} onError={pending ? () => reject(data) : undefined}/>}
-        {frame.kind === 'video' && frame.dataUrl && <video ref={el => { if (el) videos.current.set(data.revision, el); else videos.current.delete(data.revision); }} src={frame.dataUrl} style={{objectFit: frame.fit}} playsInline preload="auto" onLoadedData={pending ? () => promote(data) : undefined} onError={e => pending ? reject(data) : report(e.currentTarget, data.revision, 'Video hoặc codec không được hỗ trợ.')} onTimeUpdate={e => report(e.currentTarget, data.revision)} onPlay={e => report(e.currentTarget, data.revision)} onPause={e => report(e.currentTarget, data.revision)} onEnded={e => report(e.currentTarget, data.revision)} onVolumeChange={e => report(e.currentTarget, data.revision)}/>}
+        {frame.kind === 'video' && frame.dataUrl && <video ref={el => { if (el) videos.current.set(data.revision, el); else videos.current.delete(data.revision); }} src={frame.dataUrl} style={{objectFit: frame.fit}} playsInline preload="auto" onLoadedData={pending ? e => { const video = e.currentTarget; video.volume = frame.volume ?? 1; video.muted = video.volume === 0; promote(data); } : undefined} onError={e => pending ? reject(data) : report(e.currentTarget, data.revision, 'Video hoặc codec không được hỗ trợ.')} onTimeUpdate={e => report(e.currentTarget, data.revision)} onPlay={e => report(e.currentTarget, data.revision)} onPause={e => report(e.currentTarget, data.revision)} onEnded={e => report(e.currentTarget, data.revision)} onVolumeChange={e => report(e.currentTarget, data.revision)}/>}
         {frame.kind === 'test' && <div className="test-pattern"><div className="test-bars">{['#fff','#fbdf24','#25d9da','#26dc55','#d325c5','#ef2525','#2353ef'].map(c => <div style={{background:c}} key={c}/>)}</div><div className="test-center"><strong>Hunia Cast</strong><span>KIỂM TRA MÁY CHIẾU</span><span className="test-size">Hunia Cast · Output</span></div><div className="test-bottom"/></div>}
       </div>;
     })}
   </div>;
 }
+

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Plus, Play, Pause, Square, Repeat, Volume2, Ellipsis, AudioLines, Upload, Trash2, Pencil } from 'lucide-react';
+import { Transport } from './transport';
+import { Plus, Play, Pause, Ellipsis, AudioLines, Upload, Trash2, Pencil } from 'lucide-react';
 
 type Sound = { id: string; name: string; url?: string; fileName?: string };
 const initial: Sound[] = [
@@ -10,7 +11,6 @@ const initial: Sound[] = [
   { id: 'welcome', name: 'Đón khách' },
   { id: 'opening', name: 'Khai mạc' },
 ];
-const format = (n: number) => !Number.isFinite(n) ? '0:00' : Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
 
 export function Soundboard({ notify }: { notify: (text: string) => void }) {
   const [sounds, setSounds] = useState(initial);
@@ -61,6 +61,9 @@ export function Soundboard({ notify }: { notify: (text: string) => void }) {
     try { await a.play(); } catch { notify('Không phát được âm thanh. Hãy kiểm tra định dạng tệp.'); }
   }
   return <section className="panel soundboard">
+    <Transport label="Âm thanh" name={current?.name} enabled={!!current?.url} playing={playing} time={time} duration={duration} volume={volume}
+      onPlay={() => { if (current) void play(current); }} onStop={stop} onSeek={value => { if (audio.current) { audio.current.currentTime = value; setTime(value); } }}
+      onVolume={value => { setVolume(value); if (audio.current) audio.current.volume = value / 100; }} loop={loop} onLoop={() => setLoop(!loop)}/>
     <div className="panel-head"><div className="panel-title"><AudioLines size={15}/><h2>Âm thanh nhanh</h2></div><button className="subtle" onClick={() => choose(null)}><Plus size={14}/> Thêm</button></div>
     <input ref={input} type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.wma,.opus" hidden onChange={e => { const file = e.target.files?.[0]; if (file) attach(file); e.target.value = ''; }}/>
     <audio ref={audio} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onTimeUpdate={e => setTime(e.currentTarget.currentTime)} onLoadedMetadata={e => setDuration(e.currentTarget.duration)} onError={() => { setPlaying(false); notify('Không đọc được tệp âm thanh.'); }}/>
@@ -75,15 +78,8 @@ export function Soundboard({ notify }: { notify: (text: string) => void }) {
         {renaming === sound.id && <form className="rename-form" onSubmit={e => { e.preventDefault(); if (label.trim()) setSounds(prev => prev.map(s => s.id === sound.id ? { ...s, name: label.trim() } : s)); setRenaming(null); }}><input autoFocus value={label} onChange={e => setLabel(e.target.value)} aria-label="Tên nút"/><button type="submit">Lưu</button><button type="button" onClick={() => setRenaming(null)}>Hủy</button></form>}
       </div>;
     })}</div>
-    <div className="audio-transport">
-      <button className="transport-play" title={playing ? 'Tạm dừng' : 'Phát'} disabled={!current?.url} onClick={() => current && void play(current)}>{playing ? <Pause size={17}/> : <Play size={17}/>}</button>
-      <button className="icon-btn" title="Dừng" disabled={!current?.url} onClick={stop}><Square size={16}/></button>
-      <div className="audio-name"><strong>{current?.name ?? 'Chưa chọn âm thanh'}</strong><small>{current?.fileName ?? 'Chưa có tệp'}</small></div>
-      <span className="time">{format(time)} / {format(duration)}</span>
-      <input aria-label="Vị trí phát âm thanh" className="seek" type="range" min={0} max={Number.isFinite(duration) && duration > 0 ? duration : 1} step={0.1} value={time} disabled={!duration || !Number.isFinite(duration)} onChange={e => { if (audio.current) { audio.current.currentTime = +e.target.value; setTime(+e.target.value); } }}/>
-      <button className={'icon-btn loop ' + (loop ? 'enabled' : '')} aria-pressed={loop} title="Phát lặp" onClick={() => setLoop(!loop)}><Repeat size={17}/></button>
-      <Volume2 size={17} className="volume-icon"/><input aria-label="Âm lượng" className="volume" type="range" min={0} max={100} value={volume} onChange={e => setVolume(+e.target.value)}/><span className="volume-readout">{volume}%</span>
-    </div>
+
   </section>;
 }
+
 
