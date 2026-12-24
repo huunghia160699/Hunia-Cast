@@ -57,3 +57,19 @@ test('projection uses a dedicated output surface and excludes the primary monito
   const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
   assert.match(ui, /getCurrentWindow\(\)\.label === 'projection'/);
 });
+
+
+test('same-display source changes reuse fullscreen output and stage the next image', () => {
+  const rust = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
+  const reuse = rust.slice(rust.indexOf('if reuse {'), rust.indexOf('// Clear the previous state'));
+  assert.match(reuse, /p\.frame = Some\(frame\)/);
+  assert.match(reuse, /return Ok\(\(\)\)/);
+  assert.doesNotMatch(reuse, /clear\(&app\)|\.hide\(|\.set_fullscreen\(/);
+  assert.match(rust, /if !p\.ready \{ window\.show\(/);
+  const view = readFileSync(new URL('../src/projection.tsx', import.meta.url),'utf8');
+  assert.match(view, /await image\.decode\(\)/);
+  assert.match(view, /\[layers\.current, layers\.pending\]/);
+  assert.match(view, /key=\{data\.revision\}/);
+  assert.match(view, /native\.projectionRejected/);
+  assert.match(view, /prev\.pending\?\.revision === data\.revision/);
+});

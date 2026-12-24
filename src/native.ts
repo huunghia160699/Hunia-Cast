@@ -13,6 +13,7 @@ export const native = {
   projectionStart: (displayId: string, frame: ProjectionFrame) => invoke<void>('projection_start', { displayId, frame }),
   projectionFrame: () => invoke<OutputFrame | null>('projection_frame'),
   projectionReady: (revision: number) => invoke<void>('projection_ready', { revision }),
+  projectionRejected: (revision: number) => invoke<void>('projection_rejected', { revision }),
   projectionStatus: () => invoke<ProjectionStatus>('projection_status'),
   projectionStop: () => invoke<void>('projection_stop'),
   displays: () => invoke<Display[]>('list_displays'),
@@ -26,3 +27,4 @@ export const native = {
   installUpdate: (expectedVersion: string) => invoke<void>('install_update', { expectedVersion }),
 };
 export const identity = (w: AppWindow) => w.id + ':' + w.pid;
+

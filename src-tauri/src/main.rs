@@ -31,9 +31,11 @@ fn main() {
             projection::projection_start,
             projection::projection_frame,
             projection::projection_ready,
+            projection::projection_rejected,
             projection::projection_status,
             projection::projection_stop
         ])
         .run(tauri::generate_context!())
         .expect("Hunia Cast could not start");
 }
+

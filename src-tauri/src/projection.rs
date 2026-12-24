@@ -37,7 +37,7 @@ pub struct OutputFrame { revision: u64, frame: Frame }
 #[serde(rename_all = "camelCase")]
 pub struct Status { active: bool, ready: bool, display_id: Option<String>, kind: Option<String>, error: Option<String> }
 #[derive(Default)]
-pub struct Projection { revision: u64, display: Option<String>, frame: Option<Frame>, ready: bool, error: Option<String> }
+pub struct Projection { revision: u64, display: Option<String>, frame: Option<Frame>, presented: Option<OutputFrame>, ready: bool, error: Option<String> }
 pub type ProjectionState = Mutex<Projection>;
 fn lock(app: &AppHandle) -> tauri::State<'_, ProjectionState> { app.state::<ProjectionState>() }
 fn require(window: &WebviewWindow, label: &str) -> Result<(), String> {
@@ -57,7 +57,7 @@ fn monitor_bounds(app: &AppHandle, id: &str) -> Result<(PhysicalPosition<i32>, P
 fn clear(app: &AppHandle) {
     if let Ok(mut state) = lock(app).lock() {
         state.revision = state.revision.wrapping_add(1);
-        state.display = None; state.frame = None; state.ready = false; state.error = None;
+        state.display = None; state.frame = None; state.presented = None; state.ready = false; state.error = None;
     }
     if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
 }
@@ -94,7 +94,7 @@ fn fail_output(app: &AppHandle, revision: u64, message: String) {
         if p.revision != revision { return; }
         if let Some(w) = app.get_webview_window(LABEL) { let _ = w.hide(); }
         p.revision = p.revision.wrapping_add(1);
-        p.display = None; p.frame = None; p.ready = false; p.error = Some(message);
+        p.display = None; p.frame = None; p.presented = None; p.ready = false; p.error = Some(message);
     };
 }
 
@@ -104,6 +104,43 @@ pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id:
     if !cfg!(windows) { return Err("Pilot projection requires Windows.".into()); }
     frame.validate()?;
     let (pos, size) = monitor_bounds(&app, &display_id)?;
+    // A source change on the same monitor must never conceal or resize the
+    // fullscreen audience window. Keep its last frame visible during decoding.
+    if let Some(out) = app.get_webview_window(LABEL) {
+        let reuse = {
+            let state = lock(&app);
+            let p = state.lock().map_err(|_| "Projection state unavailable")?;
+            p.ready && p.display.as_deref() == Some(display_id.as_str())
+        };
+        if reuse {
+            // If the monitor is temporarily unavailable, report the problem;
+            // never fall back to hiding a still-active output during a swap.
+            output_on_target(&app, &out, &display_id)?;
+            if !out.is_visible().map_err(|e| e.to_string())? {
+                return Err("Cửa sổ trình chiếu không còn hiển thị. Hãy dừng và chiếu lại.".into());
+            }
+            let revision = {
+                let state = lock(&app);
+                let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
+                if !p.ready || p.display.as_deref() != Some(display_id.as_str()) {
+                    return Err("Màn hình đầu ra đã thay đổi. Hãy thử lại.".into());
+                }
+                p.revision = p.revision.wrapping_add(1);
+                p.frame = Some(frame);
+                p.error = None;
+                p.revision
+            };
+            if let Err(e) = app.emit_to(LABEL, "projection-changed", revision) {
+                let state = lock(&app);
+                if let Ok(mut p) = state.lock() {
+                    if p.revision == revision { p.frame = None; }
+                };
+                return Err(e.to_string());
+            }
+            return Ok(());
+        }
+    }
+
     // Clear the previous state before repositioning. The status poll must not
     // invalidate a new session while the window is still being created.
     clear(&app);
@@ -148,7 +185,7 @@ pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id:
 pub fn projection_frame(app: AppHandle, window: WebviewWindow) -> Result<Option<OutputFrame>, String> {
     require(&window, LABEL)?;
     let state = lock(&app); let p = state.lock().map_err(|_| "Projection state unavailable")?;
-    Ok(p.frame.clone().map(|frame| OutputFrame { revision: p.revision, frame }))
+    Ok(p.frame.clone().map(|frame| OutputFrame { revision: p.revision, frame }).or_else(|| p.presented.clone()))
 }
 
 #[tauri::command]
@@ -157,7 +194,7 @@ pub async fn projection_ready(app: AppHandle, window: WebviewWindow, revision: u
     let id = {
         let state = lock(&app);
         let p = state.lock().map_err(|_| "Projection state unavailable")?;
-        if p.revision != revision || p.ready { return Ok(()); }
+        if p.revision != revision || p.frame.is_none() { return Ok(()); }
         let Some(id) = p.display.clone() else { return Ok(()); }; id
     };
     if let Err(e) = wait_until(|| output_on_target(&app, &window, &id)) {
@@ -168,22 +205,45 @@ pub async fn projection_ready(app: AppHandle, window: WebviewWindow, revision: u
         let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
         // Stop or a newer frame may have arrived while fullscreen was settling.
         if p.revision != revision || p.display.as_deref() != Some(id.as_str()) { return Ok(()); }
-        window.show().map_err(|e| e.to_string())?;
-        p.ready = true;
+        if p.frame.is_none() { return Ok(()); }
+        if !p.ready { window.show().map_err(|e| e.to_string())?; }
+        if let Some(frame) = p.frame.take() {
+            p.presented = Some(OutputFrame { revision, frame });
+            p.ready = true;
+        }
     }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn projection_rejected(app: AppHandle, window: WebviewWindow, revision: u64) -> Result<(), String> {
+    require(&window, LABEL)?;
+    let state = lock(&app);
+    let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
+    if p.revision != revision || p.frame.is_none() { return Ok(()); }
+    p.frame = None;
+    p.revision = p.revision.wrapping_add(1);
+    if !p.ready { p.display = None; }
+    p.error = Some("Không đọc được ảnh mới. Nếu đang trình chiếu, ảnh cũ vẫn được giữ nguyên.".into());
     Ok(())
 }
 
 #[tauri::command]
 pub fn projection_status(app: AppHandle, window: WebviewWindow) -> Result<Status, String> {
     require(&window, "main")?;
-    let (display, ready, kind, error) = {
+    let (revision, display, ready, kind, error) = {
         let state = lock(&app); let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
-        (p.display.clone(), p.ready, p.frame.as_ref().map(|f| f.kind.clone()), p.error.take())
+        let kind = p.presented.as_ref().map(|f| f.frame.kind.clone())
+            .or_else(|| p.frame.as_ref().map(|f| f.kind.clone()));
+        (p.revision, p.display.clone(), p.ready, kind, p.error.take())
     };
     let Some(id) = display else { return Ok(Status { error, ..Status::default() }); };
     let valid = app.get_webview_window(LABEL).is_some_and(|w| monitor_bounds(&app, &id).is_ok() && (!ready || output_on_target(&app, &w, &id).is_ok()));
-    if !valid { clear(&app); return Ok(Status { error: Some("Màn hình đầu ra đã thay đổi hoặc mất kết nối. Đã dừng trình chiếu.".into()), ..Status::default() }); }
+    if !valid {
+        let message = "Màn hình đầu ra đã thay đổi hoặc mất kết nối. Đã dừng trình chiếu.";
+        fail_output(&app, revision, message.into());
+        return Ok(Status { error: Some(message.into()), ..Status::default() });
+    }
     Ok(Status { active: true, ready, display_id: Some(id), kind, error })
 }
 
@@ -226,3 +286,4 @@ mod tests {
         assert!(Frame { kind:"video".into(), ..test }.validate().is_err());
     }
 }
+
