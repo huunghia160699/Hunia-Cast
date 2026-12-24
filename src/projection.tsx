@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { native, type OutputFrame, type VideoControl } from './native';
+import { WindowFeed } from './window-feed';
 
 type Layers = { current: OutputFrame | null; pending: OutputFrame | null };
 
@@ -24,8 +25,8 @@ export function ProjectionView() {
       const data = await native.projectionFrame().catch(() => null);
       if (closed || !data || data.revision <= latest.current) return;
       latest.current = data.revision;
-      if (data.frame.kind !== 'image' && data.frame.kind !== 'video') videos.current.get(active.current)?.pause();
-      setLayers(prev => data.frame.kind === 'image' || data.frame.kind === 'video'
+      if (data.frame.kind !== 'image' && data.frame.kind !== 'video' && data.frame.kind !== 'window') videos.current.get(active.current)?.pause();
+      setLayers(prev => data.frame.kind === 'image' || data.frame.kind === 'video' || data.frame.kind === 'window'
         ? { ...prev, pending: data } : { current: data, pending: null });
     };
     const subscriptions = [
@@ -100,6 +101,7 @@ export function ProjectionView() {
       return <div key={data.revision} className={'audience-layer' + (pending ? ' pending' : '')} aria-hidden={pending}>
         {frame.kind === 'image' && frame.dataUrl && <img src={frame.dataUrl} style={{objectFit: frame.fit}} alt="" onLoad={pending ? e => void reveal(e.currentTarget, data) : undefined} onError={pending ? () => reject(data) : undefined}/>}
         {frame.kind === 'video' && frame.dataUrl && <video ref={el => { if (el) videos.current.set(data.revision, el); else videos.current.delete(data.revision); }} src={frame.dataUrl} style={{objectFit: frame.fit}} playsInline preload="auto" onLoadedData={pending ? e => { const video = e.currentTarget; video.volume = frame.volume ?? 1; video.muted = video.volume === 0; promote(data); } : undefined} onError={e => pending ? reject(data) : report(e.currentTarget, data.revision, 'Video hoặc codec không được hỗ trợ.')} onTimeUpdate={e => report(e.currentTarget, data.revision)} onPlay={e => report(e.currentTarget, data.revision)} onPause={e => report(e.currentTarget, data.revision)} onEnded={e => report(e.currentTarget, data.revision)} onVolumeChange={e => report(e.currentTarget, data.revision)}/>}
+        {frame.kind === 'window' && frame.dataUrl && <WindowFeed token={frame.dataUrl} fit={frame.fit} onReady={pending ? () => promote(data) : undefined} onFailure={pending ? () => reject(data) : undefined}/>}
         {frame.kind === 'test' && <div className="test-pattern"><div className="test-bars">{['#fff','#fbdf24','#25d9da','#26dc55','#d325c5','#ef2525','#2353ef'].map(c => <div style={{background:c}} key={c}/>)}</div><div className="test-center"><strong>Hunia Cast</strong><span>KIỂM TRA MÁY CHIẾU</span><span className="test-size">Hunia Cast · Output</span></div><div className="test-bottom"/></div>}
       </div>;
     })}

@@ -4,6 +4,7 @@ import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Setti
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import { Transport } from './transport';
+import { WindowFeed } from './window-feed';
 import { ProjectionView } from './projection';
 import { Soundboard } from './soundboard';
 import { desktop, native, defaults, identity, type Display, type AppWindow, type Preferences, type UpdateConfiguration, type UpdateInfo, type ProjectionFrame, type ProjectionStatus, type VideoControl } from './native';
@@ -216,6 +217,28 @@ function App() {
   const chosenWindow = windows.find(w => identity(w) === selectedWindow);
   const chosenDisplay = displays.find(d => d.id === selectedDisplay && !d.primary);
   const chosenMedia = media.find(m => m.id === selectedMedia);
+  const [windowCapture, setWindowCapture] = useState<{ selection: string; token: string } | null>(null);
+  const [windowCaptureReady, setWindowCaptureReady] = useState(false);
+  const [windowCaptureError, setWindowCaptureError] = useState('');
+  const [captureRetry, setCaptureRetry] = useState(0);
+  const captureId = chosenWindow?.id;
+  const capturePid = chosenWindow?.pid;
+  const captureMinimized = chosenWindow?.minimized;
+  useEffect(() => {
+    let cancelled = false;
+    setWindowCapture(null);
+    setWindowCaptureReady(false);
+    setWindowCaptureError('');
+    if (!desktop || !captureId || !capturePid) return;
+    if (captureMinimized) { setWindowCaptureError('Hãy khôi phục cửa sổ đang thu nhỏ.'); return; }
+    const token = crypto.randomUUID();
+    void native.captureStart(token, captureId, capturePid).then(() => {
+      if (!cancelled) setWindowCapture({ selection: selectedWindow, token });
+    }).catch(error => { if (!cancelled) setWindowCaptureError(String(error)); });
+    return () => { cancelled = true; };
+  }, [captureId, capturePid, captureMinimized, selectedWindow, captureRetry]);
+  const captureToken = windowCapture?.selection === selectedWindow ? windowCapture?.token : undefined;
+
   const previewRatio = chosenDisplay && chosenDisplay.width > 0 && chosenDisplay.height > 0
     ? chosenDisplay.width / chosenDisplay.height : 16 / 9;
   const liveVideo = projection.ready && projection.kind === 'video' ? projection.video : null;
@@ -299,6 +322,10 @@ function App() {
         });
         }
       }
+      if (kind === 'window') {
+        if (!captureToken || !windowCaptureReady) throw new Error('Chưa nhận được hình ảnh cửa sổ.');
+        dataUrl = captureToken;
+      }
       if (kind === 'video') {
         if (!chosenMedia || chosenMedia.type !== 'video') throw new Error('Chọn video để trình chiếu.');
         previewVideoRef.current?.pause();
@@ -374,16 +401,16 @@ function App() {
           </div>
           <div className="preview-stage" ref={previewRef} style={{ '--preview-ratio': previewRatio } as React.CSSProperties}>
             <div className="preview-frame">
-            {chosenMedia ? chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video ref={previewVideoRef} key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} muted={!!liveVideo} playsInline preload="auto" onTimeUpdate={e => readPreview(e.currentTarget)} onLoadedMetadata={e => readPreview(e.currentTarget)} onPlay={e => readPreview(e.currentTarget)} onPause={e => readPreview(e.currentTarget)} onEnded={e => readPreview(e.currentTarget)} onError={() => setNotice('Không thể phát video đã chọn.')}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={28} strokeWidth={1.5}/> : <MonitorPlay size={28} strokeWidth={1.5}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn nội dung từ danh sách bên trái'}</span>{chosenWindow && <small>Đã chọn cửa sổ · Chưa thu hình</small>}</div>}
+            {chosenMedia ? chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video ref={previewVideoRef} key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} muted={!!liveVideo} playsInline preload="auto" onTimeUpdate={e => readPreview(e.currentTarget)} onLoadedMetadata={e => readPreview(e.currentTarget)} onPlay={e => readPreview(e.currentTarget)} onPause={e => readPreview(e.currentTarget)} onEnded={e => readPreview(e.currentTarget)} onError={() => setNotice('Không thể phát video đã chọn.')}/> : chosenWindow && captureToken ? <WindowFeed key={captureToken} token={captureToken} fit={fit} preview onReady={() => setWindowCaptureReady(true)} onUnavailable={() => setWindowCaptureReady(false)}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={28} strokeWidth={1.5}/> : <MonitorPlay size={28} strokeWidth={1.5}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn nội dung từ danh sách bên trái'}</span>{chosenWindow && <small>{windowCaptureError || 'Đang kết nối cửa sổ…'}</small>}{chosenWindow && windowCaptureError && !captureMinimized && <button className="subtle" onClick={() => setCaptureRetry(n => n + 1)}>Thử lại</button>}</div>}
             </div>
           </div>
           <div className="projection-toolbar">
-            <button className="primary" disabled={!desktop || !chosenDisplay || !chosenMedia || projectionBusy} onClick={() => void startProjection(chosenMedia?.type === 'video' ? 'video' : 'image')}><MonitorPlay size={16}/> {chosenMedia?.type === 'video' ? 'Chiếu video' : 'Chiếu ảnh'}</button>
+            <button className="primary" disabled={!desktop || !chosenDisplay || (!chosenMedia && (!captureToken || !windowCaptureReady)) || projectionBusy} onClick={() => void startProjection(chosenWindow ? 'window' : chosenMedia?.type === 'video' ? 'video' : 'image')}><MonitorPlay size={16}/> {chosenWindow ? 'Chiếu ứng dụng' : chosenMedia?.type === 'video' ? 'Chiếu video' : 'Chiếu ảnh'}</button>
             <button className="subtle" disabled={!desktop || !chosenDisplay || projectionBusy} onClick={() => void startProjection('test')}>Kiểm tra</button>
             <button className="subtle" disabled={!projection.active || projectionBusy || !chosenDisplay} onClick={() => void startProjection('black')}>Màn hình đen</button>
             <button className="stop-projection" disabled={!projection.active || projectionBusy} onClick={() => void stopProjection()}>Dừng</button>
             <span className="toolbar-spacer"/>
-            <button className="subtle fit-control" disabled={!chosenMedia} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ nội dung">{fit === 'contain' ? 'Fit' : 'Fill'}</button>
+            <button className="subtle fit-control" disabled={!chosenMedia && !chosenWindow} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ nội dung">{fit === 'contain' ? 'Fit' : 'Fill'}</button>
           </div>
           </section>
           <div className="playback-stack">

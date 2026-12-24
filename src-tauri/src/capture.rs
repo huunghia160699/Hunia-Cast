@@ -1,0 +1,179 @@
+//! Window-only Windows Graphics Capture. In-memory bounded JPEG frames;
+//! no desktop fallback, no recording, no network service.
+use std::{collections::HashMap, sync::{Arc, Mutex}, time::{Duration, Instant}};
+use tauri::{AppHandle, Manager, WebviewWindow};
+
+#[derive(Default)]
+pub struct CaptureStore(Mutex<HashMap<String, Arc<Session>>>);
+struct Session {
+    hwnd: usize,
+    pid: u32,
+    last_read: Mutex<Instant>,
+    frame: Mutex<Latest>,
+}
+#[derive(Default)]
+struct Latest { sequence: u32, jpeg: Vec<u8>, error: Option<String>, closed: bool }
+
+fn session(app: &AppHandle, token: &str) -> Result<Arc<Session>, String> {
+    if !crate::video::valid_id(token) { return Err("Invalid capture token".into()); }
+    app.state::<CaptureStore>().0.lock().map_err(|_| "Capture store unavailable")?
+        .get(token).cloned().ok_or("Phiên xem cửa sổ đã kết thúc. Chọn lại ứng dụng.".into())
+}
+
+pub fn validate(app: &AppHandle, token: &str) -> Result<(), String> {
+    let s = session(app, token)?;
+    platform::visible(s.hwnd, s.pid)?;
+    let mut last = s.last_read.lock().map_err(|_| "Capture state unavailable")?;
+    *last = Instant::now();
+    let frame = s.frame.lock().map_err(|_| "Capture frame unavailable")?;
+    if let Some(error) = &frame.error { return Err(error.clone()); }
+    if frame.closed || frame.jpeg.is_empty() { return Err("Chưa nhận được hình ảnh cửa sổ. Hãy thử lại.".into()); }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn window_capture_start(app: AppHandle, window: WebviewWindow, token: String, id: String, pid: u32) -> Result<(), String> {
+    if window.label() != "main" || !crate::video::valid_id(&token) { return Err("Invalid capture request".into()); }
+    let hwnd = usize::from_str_radix(&id, 16).map_err(|_| "Invalid window ID")?;
+    let s = Arc::new(Session { hwnd, pid, last_read: Mutex::new(Instant::now()), frame: Mutex::new(Latest::default()) });
+    {
+        let store = app.state::<CaptureStore>();
+        let mut registry = store.0.lock().map_err(|_| "Capture store unavailable")?;
+        registry.retain(|_, session| session.last_read.lock().is_ok_and(|t| t.elapsed() < Duration::from_secs(8)) &&
+            session.frame.lock().is_ok_and(|f| !f.closed));
+        if registry.len() >= 6 { return Err("Đang mở quá nhiều nguồn. Hãy đợi vài giây.".into()); }
+        if registry.contains_key(&token) { return Err("Duplicate capture token".into()); }
+        registry.insert(token.clone(), s.clone());
+    }
+    let result = tauri::async_runtime::spawn_blocking(move || platform::start(s)).await.map_err(|e| e.to_string())?;
+    if result.is_err() {
+        if let Ok(mut registry) = app.state::<CaptureStore>().0.lock() { registry.remove(&token); }
+    }
+    result
+}
+
+// A binary IPC response: little-endian u32 sequence followed by JPEG bytes.
+// An empty response means there is no newer frame. No base64 or persistent files.
+#[tauri::command]
+pub fn window_capture_frame(app: AppHandle, window: WebviewWindow, token: String, after: u32) -> Result<tauri::ipc::Response, String> {
+    if !matches!(window.label(), "main" | "projection") { return Err("Invalid capture reader".into()); }
+    let s = session(&app, &token)?;
+    *s.last_read.lock().map_err(|_| "Capture state unavailable")? = Instant::now();
+    platform::visible(s.hwnd, s.pid)?;
+    let f = s.frame.lock().map_err(|_| "Capture frame unavailable")?;
+    if let Some(error) = &f.error { return Err(error.clone()); }
+    if f.closed { return Err("Cửa sổ đã đóng. Chọn lại nguồn.".into()); }
+    if f.jpeg.is_empty() || f.sequence == after { return Ok(tauri::ipc::Response::new(Vec::<u8>::new())); }
+    let mut bytes = Vec::with_capacity(4 + f.jpeg.len());
+    bytes.extend_from_slice(&f.sequence.to_le_bytes());
+    bytes.extend_from_slice(&f.jpeg);
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[cfg(not(windows))]
+mod platform {
+    use super::*;
+    pub fn visible(_: usize, _: u32) -> Result<(), String> { Err("Chỉ hỗ trợ thu hình cửa sổ trên Windows.".into()) }
+    pub fn start(_: Arc<Session>) -> Result<(), String> { visible(0, 0) }
+}
+
+#[cfg(windows)]
+mod platform {
+    use super::*;
+    use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{IsWindow, IsWindowVisible, IsIconic, GetWindowThreadProcessId}};
+    use windows_capture::{
+        capture::{Context, GraphicsCaptureApiHandler}, frame::Frame,
+        graphics_capture_api::{GraphicsCaptureApi, InternalCaptureControl},
+        settings::{ColorFormat, CursorCaptureSettings, DrawBorderSettings, SecondaryWindowSettings,
+            MinimumUpdateIntervalSettings, DirtyRegionSettings, Settings},
+        window::Window,
+    };
+    use jpeg_encoder::{Encoder, ColorType};
+
+    fn same_window(hwnd: usize, pid: u32) -> bool {
+        let mut actual = 0;
+        unsafe { IsWindow(hwnd as HWND) != 0 && GetWindowThreadProcessId(hwnd as HWND, &mut actual) != 0 && actual == pid && pid != std::process::id() }
+    }
+    pub fn visible(hwnd: usize, pid: u32) -> Result<(), String> {
+        if !same_window(hwnd, pid) { return Err("Cửa sổ đã đóng. Chọn lại nguồn.".into()); }
+        if unsafe { IsIconic(hwnd as HWND) != 0 || IsWindowVisible(hwnd as HWND) == 0 } {
+            return Err("Cửa sổ đang thu nhỏ hoặc ẩn. Hãy khôi phục cửa sổ.".into());
+        }
+        Ok(())
+    }
+    struct Handler { session: Arc<Session>, last_frame: Instant }
+    type CaptureError = Box<dyn std::error::Error + Send + Sync>;
+    impl GraphicsCaptureApiHandler for Handler {
+        type Flags = Arc<Session>;
+        type Error = CaptureError;
+        fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
+            Ok(Self { session: ctx.flags, last_frame: Instant::now() - Duration::from_secs(1) })
+        }
+        fn on_frame_arrived(&mut self, frame: &mut Frame<'_>, control: InternalCaptureControl) -> Result<(), Self::Error> {
+            if !same_window(self.session.hwnd, self.session.pid) { control.stop(); return Ok(()); }
+            if visible(self.session.hwnd, self.session.pid).is_err() || self.last_frame.elapsed() < Duration::from_millis(66) { return Ok(()); }
+            self.last_frame = Instant::now();
+            // Only sample the selected WGC surface. Keep at most a 1920x1080-equivalent frame,
+            // including portrait and ultrawide windows; drop frames rather than queue them.
+            let mut buffer = frame.buffer()?;
+            let width = buffer.width() as usize;
+            let height = buffer.height() as usize;
+            if width == 0 || height == 0 || width > 16384 || height > 16384 { return Ok(()); }
+            let pitch = buffer.row_pitch() as usize;
+            let raw = buffer.as_raw_buffer();
+            if pitch < width * 4 || raw.len() < pitch.saturating_mul(height - 1) + width * 4 { return Ok(()); }
+            let scale = (1920.0 / width as f64).min(1080.0 / height as f64).min(1.0);
+            let w = ((width as f64 * scale).round() as usize).max(1);
+            let h = ((height as f64 * scale).round() as usize).max(1);
+            let mut rgb = Vec::with_capacity(w * h * 3);
+            for y in 0..h {
+                let row = (y * height / h) * pitch;
+                for x in 0..w {
+                    let i = row + (x * width / w) * 4;
+                    rgb.extend_from_slice(&[raw[i+2], raw[i+1], raw[i]]);
+                }
+            }
+            let mut jpeg = Vec::new();
+            Encoder::new(&mut jpeg, 85).encode(&rgb, w as u16, h as u16, ColorType::Rgb)?;
+            if let Ok(mut latest) = self.session.frame.lock() {
+                latest.sequence = latest.sequence.wrapping_add(1).max(1);
+                latest.jpeg = jpeg;
+                latest.error = None;
+            }
+            Ok(())
+        }
+        fn on_closed(&mut self) -> Result<(), Self::Error> {
+            if let Ok(mut f) = self.session.frame.lock() { f.closed = true; f.jpeg.clear(); }
+            Ok(())
+        }
+    }
+    pub fn start(session: Arc<Session>) -> Result<(), String> {
+        visible(session.hwnd, session.pid)?;
+        if !crate::inventory::is_listed_window(session.hwnd, session.pid) {
+            return Err("Nguồn không phải cửa sổ ứng dụng hợp lệ.".into());
+        }
+        let target = Window::from_raw_hwnd(session.hwnd as _);
+        let secondary = if GraphicsCaptureApi::is_secondary_windows_supported().unwrap_or(false) {
+            SecondaryWindowSettings::Exclude
+        } else { SecondaryWindowSettings::Default };
+        let settings = Settings::new(target, CursorCaptureSettings::Default, DrawBorderSettings::Default,
+            secondary, MinimumUpdateIntervalSettings::Default, DirtyRegionSettings::Default,
+            ColorFormat::Bgra8, session.clone());
+        let capture = Handler::start_free_threaded(settings).map_err(|e| format!("Không thu được cửa sổ: {e}"))?;
+        std::thread::spawn(move || {
+            // A preview and a live output may share a session. When neither is
+            // consuming frames (including after Stop/switch), release WGC.
+            loop {
+                std::thread::sleep(Duration::from_millis(200));
+                if capture.is_finished() || !same_window(session.hwnd, session.pid) ||
+                    session.last_read.lock().map_or(true, |t| t.elapsed() > Duration::from_secs(5)) { break; }
+                if visible(session.hwnd, session.pid).is_err() {
+                    if let Ok(mut f) = session.frame.lock() { f.jpeg.clear(); }
+                }
+            }
+            let _ = capture.stop();
+            if let Ok(mut f) = session.frame.lock() { f.closed = true; f.jpeg.clear(); }
+        });
+        Ok(())
+    }
+}

@@ -160,3 +160,28 @@ test('compact preview toolbar, wrapping quick-audio tags with a reserved row and
   assert.deepEqual(capability.windows, ['main']);
   assert.ok(capability.permissions.includes('core:window:allow-set-fullscreen'));
 });
+
+test('window projection uses selected window capture only, shared live preview and bounded memory', () => {
+  const capture = readFileSync(new URL('../src-tauri/src/capture.rs', import.meta.url),'utf8');
+  const main = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  const view = readFileSync(new URL('../src/projection.tsx', import.meta.url),'utf8');
+  const feed = readFileSync(new URL('../src/window-feed.tsx', import.meta.url),'utf8');
+  const projection = readFileSync(new URL('../src-tauri/src/projection.rs', import.meta.url),'utf8');
+  const lock = readFileSync(new URL('../src-tauri/Cargo.lock', import.meta.url),'utf8');
+  assert.match(capture, /Window::from_raw_hwnd\(session\.hwnd/);
+  assert.match(capture, /is_listed_window\(session.hwnd, session.pid\)/);
+  assert.match(capture, /actual == pid/);
+  assert.match(capture, /IsIconic/);
+  assert.doesNotMatch(capture, /Monitor::|GetDesktopWindow|BitBlt/);
+  assert.match(capture, /Response::new\(bytes\)/);
+  assert.match(capture, /last_read.*Duration::from_secs\(5\)/);
+  assert.match(capture, /capture.stop\(\)/);
+  assert.match(projection, /crate::capture::validate/);
+  assert.match(main, /Chiếu ứng dụng/);
+  assert.match(main, /<WindowFeed/);
+  assert.match(view, /frame.kind === 'window'.*<WindowFeed/);
+  assert.match(feed, /createImageBitmap/);
+  assert.match(feed, /bitmap.close\(\)/);
+  assert.match(feed, /clearRect/);
+  assert.match(lock, /name = "windows-capture"\nversion = "1.5.0"/);
+});

@@ -3,7 +3,7 @@ export interface Display { id: string; name: string; x: number; y: number; width
 export interface AppWindow { id: string; title: string; appName: string; pid: number; minimized: boolean }
 export interface Preferences { showMinimized: boolean; refreshSeconds: number }
 export interface UpdateConfiguration { configured: boolean; development: boolean; channel: string; version: string }
-export type ProjectionFrame = { kind: 'image' | 'video' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number };
+export type ProjectionFrame = { kind: 'image' | 'video' | 'window' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number };
 export interface VideoSource { id: string; name: string; url: string }
 export interface DroppedSource { id: string; name: string; url: string; kind: 'image' | 'video' }
 export interface VideoPlayback { revision: number; time: number; duration: number; paused: boolean; volume: number; ended: boolean; error?: string | null }
@@ -14,6 +14,8 @@ export interface UpdateInfo { available: boolean; version: string | null; notes:
 export const defaults: Preferences = { showMinimized: true, refreshSeconds: 5 };
 export const desktop = isTauri();
 export const native = {
+  captureStart: (token: string, id: string, pid: number) => invoke<void>('window_capture_start', { token, id, pid }),
+  captureFrame: (token: string, after: number) => invoke<ArrayBuffer>('window_capture_frame', { token, after }),
   importDropped: (id: string, path: string) => invoke<DroppedSource>('media_import_dropped', { id, path }),
   videoPick: (id: string) => invoke<VideoSource | null>('video_pick', { id }),
   projectionVideoControl: (revision: number, action: VideoControl['action'], value?: number) => invoke<void>('projection_video_control', { revision, action, value: value ?? null }),

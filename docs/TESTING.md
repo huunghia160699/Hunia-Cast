@@ -2,8 +2,8 @@
 
 - Launch on Windows 10 and Windows 11 x64 with WebView2. No extra cmd windows.
 - Verify application list with Word, Excel, PowerPoint, Chrome, PDF reader. Open, close, minimize and restore windows; refresh within configured interval. Verify generic fallback when process icons are unavailable.
-- Connect a TV/projector in Extend mode and verify the distinct displays, mixed DPI, negative coordinates, primary selection and unplug/replug. Primary output is intentionally disabled.
-- Search, select a window and secondary display; close the selected window or unplug display and confirm selections clear. Confirm that selecting a window does not capture its content or the desktop.
+- Connect a TV/projector in Extend mode and verify the distinct displays, mixed DPI, negative coordinates, primary selection and unplug/replug. Primary audience output is intentionally disabled.
+- Search, select a window and secondary display; close the selected window or unplug display and confirm selections clear. Confirm that selecting a window gives a live preview of only that window, not the desktop.
 - Change settings, restart and confirm persistence. Check that local logs avoid recording window titles.
 - Test NSIS install/uninstall under a standard user, no Hunia UI modification.
 - For a signed candidate test disabled configuration, valid signed update, bad signature, stale or changed version and cancelled installation confirmation. Do not publish until tested.
@@ -14,3 +14,5 @@
 - Drag/drop: drop several local image and video files from File Explorer; verify thumbnails, local playback, projection and mixed-file rejection. Confirm that the native import command rejects paths not supplied by a native drop.
 - Transport: test both the silent synchronized preview and actual audience audio at 0%, 25%, 75% and 100% while video is playing. Verify volume slider follows the user's input immediately; test independent quick-audio volume, pause/seek outside the video, narrow and maximized controller layouts.
 - Controller fullscreen: toggle using the button next to settings, exit with Escape or the same button, verify the secondary output is uninterrupted. At minimum and maximized controller sizes, check the projection actions and Fit/Fill occupy one row, the canvas keeps the selected display ratio, and sound cues are compact content-sized tags, wrap as needed and reserve a minimum of two rows. Add a tag and confirm that it fills the available space without stretching the existing tags.
+
+- Window capture pilot (Windows 10/11): select Edge/Chrome and verify scrolling, tab changes, resizing and covering the window with another application; the audience shows only the selected window. Test PowerPoint in editing mode and its separate Slide Show window (not Presenter View). Test source minimize/restore, closure, switching window → image → video → black, and repeated Stop. Verify unavailable sources turn black rather than falling back to desktop, that no frames are written to disk, and that capture ends shortly after no viewer remains. Test with multiple displays and mixed DPI. App audio is not captured/routed separately.

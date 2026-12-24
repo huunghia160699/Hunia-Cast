@@ -6,6 +6,7 @@ mod updater;
 mod projection;
 mod dev_sync;
 mod video;
+mod capture;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -15,6 +16,7 @@ fn main() {
         .manage(Mutex::new(()))
         .manage(projection::ProjectionState::default())
         .manage(video::VideoStore::default())
+        .manage(capture::CaptureStore::default())
         .on_webview_event(|webview, event| {
             if webview.label() == "main" {
                 if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
@@ -43,6 +45,8 @@ fn main() {
             projection::projection_ready,
             projection::projection_rejected,
             projection::projection_status,
+            capture::window_capture_start,
+            capture::window_capture_frame,
             video::video_pick,
             video::media_import_dropped,
             projection::projection_video_control,

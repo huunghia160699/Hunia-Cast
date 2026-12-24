@@ -228,3 +228,8 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
   .projection-toolbar { gap: 4px; }
   .projection-toolbar button { padding-inline: 7px; }
 }
+
+/* A window-only live canvas uses exactly the same fit and output ratio. */
+.window-feed { position: absolute; inset: 0; background: #000; overflow: hidden; pointer-events: none; }
+.window-feed-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.window-feed-message { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 12px; color: var(--muted); font-size: 12px; }

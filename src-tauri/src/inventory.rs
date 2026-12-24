@@ -70,6 +70,11 @@ pub async fn window_icon(id: String, pid: u32) -> Result<Option<String>, String>
         .map_err(|e| e.to_string())?
 }
 
+#[cfg(windows)]
+pub fn is_listed_window(hwnd: usize, pid: u32) -> bool {
+    platform::is_listed_window(hwnd, pid)
+}
+
 #[cfg(not(windows))]
 mod platform {
     use super::*;
@@ -120,6 +125,11 @@ mod platform {
         let mut pid = 0;
         unsafe { GetWindowThreadProcessId(hwnd, &mut pid); }
         pid
+    }
+
+    pub fn is_listed_window(hwnd: usize, pid: u32) -> bool {
+        let hwnd = hwnd as HWND;
+        (unsafe { IsWindow(hwnd) != 0 }) && get_pid(hwnd) == pid && inspect(hwnd).is_some()
     }
 
     fn inspect(hwnd: HWND) -> Option<AppWindow> {
@@ -219,3 +229,4 @@ mod platform {
         }
     }
 }
+

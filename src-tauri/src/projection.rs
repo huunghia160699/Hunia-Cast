@@ -20,7 +20,7 @@ impl Frame {
         if !matches!(self.fit.as_str(), "contain" | "cover") { return Err("Invalid fit mode".into()); }
         match self.kind.as_str() {
             "test" | "black" if self.data_url.is_none() => Ok(()),
-            "video" if self.data_url.as_deref().is_some_and(crate::video::valid_id) => Ok(()),
+            "video" | "window" if self.data_url.as_deref().is_some_and(crate::video::valid_id) => Ok(()),
             "image" => {
                 let u = self.data_url.as_deref().ok_or("Missing image")?;
                 if u.len() > MAX_IMAGE_URL { return Err("Ảnh quá lớn. Hãy chọn ảnh dưới 16 MB.".into()); }
@@ -116,6 +116,9 @@ pub async fn projection_start(app: AppHandle, window: WebviewWindow, display_id:
     require(&window, "main")?;
     if !cfg!(windows) { return Err("Pilot projection requires Windows.".into()); }
     frame.validate()?;
+    if frame.kind == "window" {
+        crate::capture::validate(&app, frame.data_url.as_deref().ok_or("Missing capture")?)?;
+    }
     if frame.kind == "video" {
         frame.data_url = Some(crate::video::source_url(&app, frame.data_url.as_deref().ok_or("Missing video")?)?);
     }
