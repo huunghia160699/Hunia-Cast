@@ -323,3 +323,12 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   assert.match(backend,/restore_main_focus\(app\)/);
   assert.match(backend,/COM fullscreen: \{\}; lớp cửa sổ mới: \{\}/);
 });
+
+ test('video and quick audio share a longer responsive volume slider', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url),'utf8');
+  const transport = readFileSync(new URL('../src/transport.tsx', import.meta.url),'utf8');
+  assert.match(css,/minmax\(35px, 1fr\) 25px 15px clamp\(125px, 20%, 240px\)/);
+  assert.match(css,/minmax\(30px,1fr\) 23px 14px clamp\(100px, 22%, 160px\)/);
+  assert.match(css,/\.media-transport \.volume \{ height: 18px; cursor: pointer; \}/);
+  assert.match(transport,/className="volume" type="range" min=\{0\} max=\{100\}/);
+});
