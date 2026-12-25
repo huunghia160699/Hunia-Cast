@@ -578,6 +578,7 @@ function App() {
           {livePptId ? <PptControls key={livePptId} id={livePptId} ppt={livePpt}/> : !projection.active && chosenMedia?.type === 'ppt' && <PptControls key={chosenMedia.id} id={chosenMedia.sourceId??chosenMedia.id} ppt={ppt}/>}
           </section>
           <div className="playback-stack">
+            <div className="playback-controls">
             <Transport label="Video" name={liveVideo ? media.find(m => m.id === projection.cueId)?.name : chosenMedia?.name}
               enabled={!!liveVideo || chosenMedia?.type === 'video'} playing={!transportVideo.paused}
               time={transportVideo.time} duration={transportVideo.duration} volume={videoVolume}
@@ -585,9 +586,10 @@ function App() {
               onStop={() => void (async () => { await controlVideo('pause'); await controlVideo('seek', 0); })()}
               onSeek={value => void controlVideo('seek', value)} onVolume={setVideoVolume}/>
             <Soundboard notify={setNotice} sounds={sounds} setSounds={setSounds} controls={soundControls} masterMuted={masterMuted} setMasterMuted={setMasterMuted} sinkId={sinkId} setSinkId={setSinkId} videoVolume={videoVolume} setVideoVolume={setVideoVolume} mix={mix} mixing={advancedMixer} setMixing={setAdvancedMixer}/>
+            </div>
+            <CompactMixer mix={mix} onLevel={setMixLevel} onMute={toggleMixMute} onAdvanced={()=>setAdvancedMixer(true)}/>
           </div>
         </section>
-        <CompactMixer mix={mix} onLevel={setMixLevel} onMute={toggleMixMute} onAdvanced={()=>setAdvancedMixer(true)}/>
       </div>
     </main>
     {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}><section className="settings-dialog" role="dialog" aria-modal="true" aria-label="Cài đặt" onClick={e => e.stopPropagation()}>

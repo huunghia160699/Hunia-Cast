@@ -35,3 +35,12 @@ test('mixer and website mode reuse real media paths and owned website window',()
  assert.match(hook,/native.websiteDock\(id,null\)/);
  assert.match(main,/liveWebsite\?\?preparedWebsite/);
 });
+
+test('compact mixer is nested in playback below the monitor, not a third workspace column',()=>{
+ const main=read('src/main.tsx'),css=read('src/style.css');
+ const playback=main.slice(main.indexOf('<div className="playback-stack">'),main.indexOf('</main>'));
+ assert.match(playback,/<div className="playback-controls">/);
+ assert.match(playback,/<\/div>\s*<CompactMixer[^\n]+\/>\s*<\/div>\s*<\/section>/);
+ assert.match(css,/\.playback-stack \{display:grid;grid-template-columns:minmax\(0,1fr\) 180px/);
+ assert.doesNotMatch(css,/\.workspace\s*\{[^}]*grid-template-columns:[^;}]*minmax\(0,1fr\) 180px/);
+});
