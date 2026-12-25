@@ -132,10 +132,11 @@ try {
                     $p = Get-Deck $script:showDeckId $q.path
                     $settings = Invoke-Com { $p.SlideShowSettings }
                     $deckName = [string](Invoke-Com { $p.Name })
-                    Invoke-Com { $settings.ShowType = 2 }
+                    # ppShowTypeSpeaker (1): Office creates a real fullscreen Slide Show
+                    # instead of the windowed Office frame (ppShowTypeWindow = 2).
+                    Invoke-Com { $settings.ShowType = 1 }
                     Invoke-Com { $settings.RangeType = 1 }
                     Invoke-Com { $settings.ShowPresenterView = 0 }
-                    Invoke-Com { $settings.ShowScrollbar = 0 }
                     Invoke-Com { $settings.ShowWithAnimation = -1 }
                     Invoke-Com { $settings.ShowWithNarration = -1 }
                     $script:show = Invoke-Com { $settings.Run() }
@@ -150,7 +151,9 @@ try {
                     # Some Office versions expose an HWND; Rust independently validates it.
                     $hwnd = 0
                     try { $hwnd = [long](Invoke-Com { $script:show.HWND } 3) } catch {}
-                    @{ hwnd = $hwnd; index = $script:lastSlideIndex; name = $deckName }
+                    $fullscreen = $false
+                    try { $fullscreen = ([int](Invoke-Com { $script:show.IsFullScreen } 3) -eq -1) } catch {}
+                    @{ hwnd = $hwnd; index = $script:lastSlideIndex; name = $deckName; fullscreen = $fullscreen }
                 }
                 'state' { Show-State }
                 'navigate' {

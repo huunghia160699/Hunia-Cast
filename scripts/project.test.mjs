@@ -310,3 +310,16 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   assert.match(backend,/v\["busy"\].as_bool\(\)/);
   assert.match(controls,/busy \|\| requestLock.current/);
 });
+
+ test('PowerPoint uses native speaker fullscreen rather than an Office windowed frame', () => {
+  const worker = readFileSync(new URL('../src-tauri/src/powerpoint.ps1', import.meta.url),'utf8');
+  const backend = readFileSync(new URL('../src-tauri/src/powerpoint.rs', import.meta.url),'utf8');
+  assert.match(worker,/Invoke-Com \{ \$settings.ShowType = 1 \}/);
+  assert.doesNotMatch(worker,/\$settings.ShowType = 2/);
+  assert.match(worker,/\$script:show.IsFullScreen/);
+  assert.match(backend,/for _ in 0\.\.100/);
+  assert.match(backend,/root\(hwnd\)==hwnd && screen_class\(hwnd\) && powerpoint\(hwnd\)/);
+  assert.doesNotMatch(backend,/SetWindowLongPtrW|SWP_HIDEWINDOW/);
+  assert.match(backend,/restore_main_focus\(app\)/);
+  assert.match(backend,/COM fullscreen: \{\}; lớp cửa sổ mới: \{\}/);
+});

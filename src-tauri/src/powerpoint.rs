@@ -106,7 +106,12 @@ pub async fn ppt_info(app: AppHandle, window: WebviewWindow, id: String) -> Resu
         let state = app.state::<PptStore>();
         let mut store = state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
         let path = source(&store,&id)?;
-        request(&mut store,json!({"op":"info","id":id,"path":path}))
+        #[cfg(windows)]
+        let restore_focus = platform::main_is_foreground(&app);
+        let result = request(&mut store,json!({"op":"info","id":id,"path":path}));
+        #[cfg(windows)]
+        if restore_focus { platform::restore_main_focus(&app); }
+        result
     }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
@@ -117,7 +122,11 @@ pub async fn ppt_slide(app: AppHandle, window: WebviewWindow, id: String, index:
         let state = app.state::<PptStore>();
         let mut store = state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
         let path = source(&store,&id)?;
+        #[cfg(windows)]
+        let restore_focus = platform::main_is_foreground(&app);
         let result = request(&mut store,json!({"op":"slide","id":id,"path":path,"index":index,"width":if thumbnail {320} else {1280}}));
+        #[cfg(windows)]
+        if restore_focus { platform::restore_main_focus(&app); }
         #[cfg(windows)]
         if let Some(a) = store.active.as_ref() {
             if crate::projection::is_current(&app,a.revision) {
@@ -241,19 +250,20 @@ pub fn start(app: &AppHandle, id: &str, revision: u64, index: u32, pos: Physical
         let result: Result<(), String> = (|| {
             let reply = request(&mut store,json!({"op":"start","id":id,"path":path,"index":index.max(1)}))?;
             let hint = reply["hwnd"].as_i64().unwrap_or(0) as usize;
-            let (hwnd,pid) = platform::new_show(&before,hint,reply["name"].as_str().unwrap_or(""))?;
+            let (hwnd,pid) = platform::new_show(&before,hint,reply["name"].as_str().unwrap_or(""),reply["fullscreen"].as_bool().unwrap_or(false))?;
             if !crate::projection::is_current(app, revision) { return Err("Phiên trình chiếu đã thay đổi.".into()); }
             let active = Active { id:id.into(),revision,hwnd,pid,index,count,pos,size };
             if let Err(e) = platform::place(&active,pos,size) { platform::hide(&active); return Err(e); }
             store.active = Some(active);
             // PowerPoint may activate the slide window during Run. Return
             // keyboard focus to the control window without sending keystrokes.
-            if let Some(main) = app.get_webview_window("main") { let _ = main.set_focus(); }
+            platform::restore_main_focus(app);
             Ok(())
         })();
         if let Err(reason) = result {
             if store.worker.is_some() { let _ = request(&mut store,json!({"op":"stop"})); }
             if !crate::projection::is_current(app, revision) { return Ok(()); }
+            platform::restore_main_focus(app);
             // Recover using a freshly exported slide if the initial backup failed.
             let fallback = Active { id:id.into(),revision,hwnd:0,pid:0,index,count,pos,size };
             if let Ok(url) = backup {
@@ -289,9 +299,8 @@ mod platform {
     use std::{io::{BufRead, BufReader, Write}, os::windows::process::CommandExt,
         process::{Child, ChildStdin, Command, Stdio}, sync::mpsc, thread, time::Duration};
     use windows_sys::Win32::{Foundation::{BOOL, HWND, LPARAM, RECT},
-        UI::WindowsAndMessaging::{EnumWindows, GetAncestor, GetForegroundWindow, GetClassNameW, GetWindowTextW, IsWindowVisible, GA_ROOT, GetWindowThreadProcessId, GetWindowRect, GetWindowLongPtrW,
-            SetWindowLongPtrW, SetWindowPos, ShowWindowAsync, IsWindow, HWND_TOPMOST, GWL_STYLE, WS_CAPTION, WS_THICKFRAME,
-            WS_SYSMENU, WS_MINIMIZEBOX, WS_MAXIMIZEBOX, WS_POPUP, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SWP_HIDEWINDOW, SWP_SHOWWINDOW, SW_HIDE}};
+        UI::WindowsAndMessaging::{EnumWindows, GetAncestor, GetForegroundWindow, GetClassNameW, GetWindowTextW, IsWindowVisible, GA_ROOT, GetWindowThreadProcessId, GetWindowRect,
+            SetWindowPos, ShowWindowAsync, IsWindow, HWND_TOPMOST, SWP_NOMOVE, SWP_NOSIZE, SWP_NOACTIVATE, SW_HIDE}};
     pub struct Worker { pub broken: bool, child: Child, input: Option<ChildStdin>, output: mpsc::Receiver<String> }
     impl Worker {
         pub fn new() -> Result<Self,String> {
@@ -374,26 +383,45 @@ mod platform {
         if hwnd==0 { return 0; }
         unsafe { GetAncestor(hwnd as HWND,GA_ROOT) as usize }
     }
-    pub fn new_show(before:&[usize], hint:usize, deck:&str) -> Result<(usize,u32),String> {
+    pub fn new_show(before:&[usize], hint:usize, deck:&str, fullscreen:bool) -> Result<(usize,u32),String> {
         let hint=root(hint);
-        for _ in 0..40 {
+        let mut classes=Vec::new();
+        // Office may create the top-level slide window asynchronously after Run.
+        for _ in 0..100 {
             let visible=show_windows();
             // COM's explicit HWND is authoritative, but never move a previously
             // visible window or a process that is not PowerPoint.
             if hint != 0 && !before.contains(&hint) && visible.contains(&hint) && slideshow_window(hint) { return Ok((hint,pid(hint))); }
+            for &h in &visible {
+                if !before.contains(&h) {
+                    let class = class_name(h);
+                    if !class.is_empty() && !classes.contains(&class) && classes.len()<8 { classes.push(class); }
+                }
+            }
             let candidates:Vec<_>=visible.into_iter().filter(|h|!before.contains(h) && slideshow_window(*h)).collect();
             if candidates.len()==1 { return Ok((candidates[0],pid(candidates[0]))); }
             if candidates.len()>1 {
                 let foreground=root(unsafe { GetForegroundWindow() as usize });
                 let matching:Vec<_>=candidates.into_iter().filter(|h| !deck.is_empty() && title(*h).to_lowercase().contains(&deck.to_lowercase())).collect();
                 if matching.len()==1 && matching[0]==foreground { return Ok((foreground,pid(foreground))); }
-                break;
             }
             thread::sleep(Duration::from_millis(50));
         }
-        Err("Không nhận diện được cửa sổ Slide Show riêng của PowerPoint.".into())
+        let observed = if classes.is_empty() { "không có".into() } else { classes.join(", ") };
+        Err(format!("Không nhận diện được cửa sổ Slide Show riêng của PowerPoint. COM fullscreen: {}; lớp cửa sổ mới: {}",fullscreen,observed))
     }
     fn still_same(a:&Active)->bool { unsafe { IsWindow(a.hwnd as HWND)!=0 && pid(a.hwnd)==a.pid && slideshow_window(a.hwnd) } }
+    pub fn main_is_foreground(app:&AppHandle)->bool {
+        app.get_webview_window("main").and_then(|w|w.hwnd().ok())
+            .is_some_and(|h|root(unsafe { GetForegroundWindow() as usize })==h.0 as usize)
+    }
+    pub fn restore_main_focus(app:&AppHandle) {
+        // Never steal focus from an unrelated application; only recover it from Office.
+        let foreground = root(unsafe { GetForegroundWindow() as usize });
+        if powerpoint(foreground) {
+            if let Some(main) = app.get_webview_window("main") { let _ = main.set_focus(); }
+        }
+    }
     pub fn cover(app:&AppHandle) {
         if let Some(out) = app.get_webview_window("projection") {
             if let Ok(hwnd) = out.hwnd() {
@@ -418,19 +446,15 @@ mod platform {
     }
     pub fn place(a:&Active,pos:PhysicalPosition<i32>,size:PhysicalSize<u32>)->Result<(),String> {
         if !still_same(a) { return Err("Cửa sổ PowerPoint đã đóng.".into()); }
+        // Native speaker mode is already borderless. Preserve its original style
+        // and visibility; resizing/hiding Office's renderer can destroy its show.
+        if valid_target(a,pos,size) { raise(a); return Ok(()); }
         let hwnd=a.hwnd as HWND;
-        unsafe {
-            let style=GetWindowLongPtrW(hwnd,GWL_STYLE) as u32;
-            let style=(style & !(WS_CAPTION|WS_THICKFRAME|WS_SYSMENU|WS_MINIMIZEBOX|WS_MAXIMIZEBOX)) | WS_POPUP;
-            SetWindowLongPtrW(hwnd,GWL_STYLE,style as isize);
-            if SetWindowPos(hwnd,HWND_TOPMOST,pos.x,pos.y,size.width as i32,size.height as i32,
-                SWP_FRAMECHANGED|SWP_NOACTIVATE|SWP_HIDEWINDOW)==0 { return Err("Không đặt được cửa sổ PowerPoint lên máy chiếu.".into()); }
+        if unsafe { SetWindowPos(hwnd,HWND_TOPMOST,pos.x,pos.y,size.width as i32,size.height as i32,SWP_NOACTIVATE) }==0 {
+            return Err("Không đặt được cửa sổ PowerPoint lên máy chiếu.".into());
         }
-        for _ in 0..20 {
-            if matches_rect(a,pos,size) && still_same(a) {
-                if unsafe { SetWindowPos(hwnd,HWND_TOPMOST,pos.x,pos.y,size.width as i32,size.height as i32,SWP_NOACTIVATE|SWP_SHOWWINDOW) } != 0 { return Ok(()); }
-                break;
-            }
+        for _ in 0..40 {
+            if valid_target(a,pos,size) { raise(a); return Ok(()); }
             thread::sleep(Duration::from_millis(50));
         }
         Err("Cửa sổ PowerPoint không nằm đúng màn hình đã chọn.".into())
