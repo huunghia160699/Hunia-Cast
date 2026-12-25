@@ -54,6 +54,11 @@ fn require(window: &WebviewWindow) -> Result<(), String> {
     if window.label() == "main" { Ok(()) } else { Err("Invalid PowerPoint caller".into()) }
 }
 #[cfg(windows)]
+const PPT_BUSY: &str = "PowerPoint đang bận. Vui lòng thử lại sau giây lát.";
+#[cfg(windows)]
+fn is_busy(error: &str) -> bool { error == PPT_BUSY || error.contains("RPC_E_CALL_REJECTED") || error.contains("RPC_E_SERVERCALL_RETRYLATER") }
+
+#[cfg(windows)]
 fn request(store: &mut Store, q: Value) -> Result<Value, String> {
     if store.worker.is_none() { store.worker = Some(platform::Worker::new()?); }
     let result = store.worker.as_mut().unwrap().request(q);
@@ -129,7 +134,7 @@ pub async fn ppt_status(app: AppHandle, window: WebviewWindow) -> Result<PptStat
     require(&window)?;
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<PptStore>();
-        let mut store = state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
+        let mut store = state.0.try_lock().map_err(|_| "PowerPoint đang xử lý lệnh khác.")?;
         let Some(active) = store.active.clone() else { return Ok(PptStatus::default()); };
         if active.hwnd == 0 { return Ok(PptStatus { active:true, id:active.id, index:active.index, mode:"static".into() }); }
         #[cfg(windows)]
@@ -144,6 +149,10 @@ pub async fn ppt_status(app: AppHandle, window: WebviewWindow) -> Result<PptStat
                     platform::raise(&active);
                     status.mode = "native".into();
                     Ok(status)
+                }
+                Err(ref error) if is_busy(error) && platform::valid_target(&active,active.pos,active.size) => {
+                    // Polling is best-effort; keep the last confirmed slide and animation.
+                    Ok(PptStatus { active:true,id:active.id,index:active.index,mode:"native".into() })
                 }
                 _ => recover_static(&app,&mut store,active,"PowerPoint đã mất phiên Slide Show."),
             }
@@ -183,6 +192,7 @@ pub async fn ppt_navigate(app: AppHandle, window: WebviewWindow, id: String, act
                     status.mode = "native".into();
                     Ok(status)
                 }
+                Err(ref error) if is_busy(error) && platform::valid_target(&active,active.pos,active.size) => Err(PPT_BUSY.into()),
                 _ => {
                     let mut fallback = active;
                     fallback.index = match action.as_str() { "next" => fallback.index.saturating_add(1), "previous" => fallback.index.saturating_sub(1), _ => index.unwrap_or(fallback.index) }.clamp(1,fallback.count.max(1));
@@ -316,7 +326,9 @@ mod platform {
                 Ok(v) => v,
                 Err(_) => { self.broken=true; return Err("Phản hồi COM không hợp lệ.".into()); }
             };
-            if v["ok"].as_bool()==Some(true) { Ok(v["data"].clone()) } else { Err(v["error"].as_str().unwrap_or("PowerPoint COM thất bại.").to_string()) }
+            if v["ok"].as_bool()==Some(true) { Ok(v["data"].clone()) }
+            else if v["busy"].as_bool()==Some(true) { Err(PPT_BUSY.into()) }
+            else { Err(v["error"].as_str().unwrap_or("PowerPoint COM thất bại.").to_string()) }
         }
     }
     impl Drop for Worker {

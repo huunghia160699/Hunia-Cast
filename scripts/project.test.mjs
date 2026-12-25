@@ -223,7 +223,7 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   const controls = readFileSync(new URL('../src/ppt-controls.tsx', import.meta.url),'utf8');
   assert.match(worker,/Close-Deck \$oldId/);
   assert.match(worker,/\$slideIndex = \[int\]\$q.index/);
-  assert.match(worker,/\$slideCount = \[int\]\$p.Slides.Count/);
+  assert.match(worker,/\$slideCount = \[int\]\(Invoke-Com \{ \$p.Slides.Count \}\)/);
   assert.doesNotMatch(backend,/EnumChildWindows/);
   assert.match(backend,/GetAncestor/);
   assert.match(backend,/visible.contains\(&hint\)/);
@@ -292,4 +292,21 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   assert.match(capture,/self.level != 1 \|\| width > 1920 \|\| height > 1080/);
   assert.doesNotMatch(capture,/1280,720/);
   assert.match(capture,/Encoder::new\(&mut jpeg, jpeg_quality\)/);
+});
+
+ test('PowerPoint retries transient COM errors without replaying navigation or abandoning native animation', () => {
+  const worker = readFileSync(new URL('../src-tauri/src/powerpoint.ps1', import.meta.url),'utf8');
+  const backend = readFileSync(new URL('../src-tauri/src/powerpoint.rs', import.meta.url),'utf8');
+  const controls = readFileSync(new URL('../src/ppt-controls.tsx', import.meta.url),'utf8');
+  assert.match(worker,/RPC_E_CALL_REJECTED/);
+  assert.match(worker,/RPC_E_SERVERCALL_RETRYLATER/);
+  assert.match(worker,/function Invoke-Com\(/);
+  assert.match(worker,/Start-Sleep -Milliseconds/);
+  assert.match(worker,/Invoke-Com \{ \$settings.Run\(\) \}/);
+  assert.match(worker,/Invoke-Com \{ \$script:show.View.Next\(\) \}/);
+  assert.match(worker,/try \{ Show-State \} catch/);
+  assert.match(worker,/busy = \(Test-ComBusy \$_\)/);
+  assert.match(backend,/Err\(ref error\) if is_busy\(error\) && platform::valid_target/);
+  assert.match(backend,/v\["busy"\].as_bool\(\)/);
+  assert.match(controls,/busy \|\| requestLock.current/);
 });

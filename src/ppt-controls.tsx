@@ -42,7 +42,7 @@ export function usePowerPoint(id: string | undefined, live: boolean, notify: (s:
     if (!live) { setStatus({active:false,id:'',index:0}); return; }
     let alive = true, busy = false;
     const poll = async () => {
-      if (busy) return;
+      if (busy || requestLock.current) return;
       busy = true;
       try { const next = await native.pptStatus(); if (alive) {
         setStatus(next);
