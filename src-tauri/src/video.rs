@@ -49,7 +49,7 @@ pub fn pick_path(owner: usize, powerpoint: bool) -> Result<Option<PathBuf>, Stri
 #[cfg(windows)]
 fn pick_paths(owner:usize,filter_text:&str,multiple:bool)->Result<Vec<PathBuf>,String>{
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-    use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, CommDlgExtendedError, OPENFILENAMEW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OFN_NOCHANGEDIR, OFN_EXPLORER, OFN_ALLOWMULTISELECT};
+    use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, CommDlgExtendedError, OPENFILENAMEW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OFN_NOCHANGEDIR, OFN_EXPLORER, OFN_ALLOWMULTISELECT, OFN_NODEREFERENCELINKS};
     let filter: Vec<u16> = filter_text.encode_utf16().collect();
     let mut buffer = vec![0u16; 32768];
     let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };
@@ -60,7 +60,7 @@ fn pick_paths(owner:usize,filter_text:&str,multiple:bool)->Result<Vec<PathBuf>,S
     dialog.lpstrFile = buffer.as_mut_ptr();
     dialog.nMaxFile = buffer.len() as u32;
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
-    if multiple { dialog.Flags |= OFN_ALLOWMULTISELECT; }
+    if multiple { dialog.Flags |= OFN_ALLOWMULTISELECT | OFN_NODEREFERENCELINKS; }
     if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
         let error = unsafe { CommDlgExtendedError() };
         return if error == 0 { Ok(Vec::new()) } else { Err(format!("Không mở được hộp chọn tệp ({error}).")) };
@@ -79,7 +79,7 @@ pub async fn media_pick(app:AppHandle,window:WebviewWindow,ids:Vec<String>)->Res
     #[cfg(windows)]
     {
         let owner=window.hwnd().map_err(|e|e.to_string())?.0 as usize;
-        let paths=tauri::async_runtime::spawn_blocking(move||pick_paths(owner,"Tệp trình chiếu\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.mp4;*.webm;*.mov;*.mkv;*.m4v;*.ppt;*.pptx;*.pps;*.ppsx\0\0",true)).await.map_err(|e|e.to_string())??;
+        let paths=tauri::async_runtime::spawn_blocking(move||pick_paths(owner,"Tệp trình chiếu\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.mp4;*.webm;*.mov;*.mkv;*.m4v;*.ppt;*.pptx;*.pps;*.ppsx;*.pdf;*.lnk;*.url\0\0",true)).await.map_err(|e|e.to_string())??;
         tauri::async_runtime::spawn_blocking(move||{
             let mut result=PickedMedia{sources:Vec::new(),failed:paths.len().saturating_sub(ids.len())};
             for (path,id) in paths.into_iter().zip(ids) {
@@ -107,8 +107,11 @@ pub async fn video_pick(app: AppHandle, window: WebviewWindow, id: String) -> Re
 }
 
 fn register_video(app: &AppHandle, id: String, path: PathBuf) -> Result<VideoSource, String> {
+    register_stream(app,id,path,None)
+}
+fn register_stream(app:&AppHandle,id:String,path:PathBuf, audio:Option<&'static str>)->Result<VideoSource,String>{
         let path = path.canonicalize().map_err(|e| e.to_string())?;
-        let mime = mime(&path).ok_or("Định dạng video không được hỗ trợ.")?;
+        let mime = audio.or_else(||mime(&path)).ok_or("Định dạng video không được hỗ trợ.")?;
         let file = File::open(&path).map_err(|e| e.to_string())?;
         if !file.metadata().map_err(|e| e.to_string())?.is_file() { return Err("Chọn tệp video.".into()); }
         let name = path.file_name().ok_or("Invalid video filename")?.to_string_lossy().into_owned();
@@ -158,7 +161,37 @@ pub async fn media_import_dropped(app: AppHandle, window: WebviewWindow, id: Str
     };
     import_path(&app,id,path)
 }
-fn import_path(app:&AppHandle,id:String,path:PathBuf)->Result<DroppedSource,String>{
+pub fn import_path(app:&AppHandle,id:String,path:PathBuf)->Result<DroppedSource,String>{
+    let path=path.canonicalize().map_err(|e|e.to_string())?;
+    if !path.is_file(){return Err("Chọn tệp hợp lệ.".into());}
+    let result=import_asset(app,id.clone(),path.clone())?;
+    crate::local_source::remember(app,&id,path)?;
+    Ok(result)
+}
+fn audio_mime(path:&std::path::Path)->Option<&'static str>{
+    match path.extension()?.to_str()?.to_ascii_lowercase().as_str(){
+        "mp3"=>Some("audio/mpeg"),"wav"=>Some("audio/wav"),"ogg"|"opus"=>Some("audio/ogg"),"m4a"|"aac"=>Some("audio/mp4"),"flac"=>Some("audio/flac"),"wma"=>Some("audio/x-ms-wma"),_=>None
+    }
+}
+#[tauri::command]
+pub async fn audio_pick(app:AppHandle,window:WebviewWindow,id:String)->Result<Option<DroppedSource>,String>{
+    if window.label()!="main"||!valid_id(&id){return Err("Invalid audio picker".into());}
+    #[cfg(windows)]
+    {
+        let owner=window.hwnd().map_err(|e|e.to_string())?.0 as usize;
+        let file=tauri::async_runtime::spawn_blocking(move||pick_paths(owner,"Âm thanh\0*.mp3;*.wav;*.ogg;*.opus;*.m4a;*.aac;*.flac;*.wma\0\0",false)).await.map_err(|e|e.to_string())??;
+        match file.into_iter().next(){Some(p)=>{if audio_mime(&p).is_none(){return Err("Không phải âm thanh.".into());}import_path(&app,id,p).map(Some)},None=>Ok(None)}
+    }
+    #[cfg(not(windows))]
+    {let _=app;Err("Windows only".into())}
+}
+fn import_asset(app:&AppHandle,id:String,path:PathBuf)->Result<DroppedSource,String>{
+    if let Some(mime)=audio_mime(&path){
+        let s=register_stream(app,id,path,Some(mime))?;return Ok(DroppedSource{id:s.id,name:s.name,url:s.url,kind:"audio"});
+    }
+    if let Some(kind)=path.extension().and_then(|e|e.to_str()).and_then(|e|match e.to_ascii_lowercase().as_str(){"pdf"=>Some("pdf"),"lnk"|"url"=>Some("shortcut"),_=>None}){
+        return Ok(DroppedSource{id,name:path.file_name().unwrap_or_default().to_string_lossy().into_owned(),url:String::new(),kind});
+    }
     if crate::powerpoint::is_ppt(&path) {
         let ppt = crate::powerpoint::register(app, id, path)?;
         return Ok(DroppedSource { id: ppt.id, name: ppt.name, url: ppt.url, kind: "ppt" });

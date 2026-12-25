@@ -19,7 +19,7 @@ test('output reads only committed presentation, not selection or pending frame',
  const main=readFileSync(new URL('../src/main.tsx',import.meta.url),'utf8');
  const rust=readFileSync(new URL('../src-tauri/src/projection.rs',import.meta.url),'utf8');
  assert.match(main,/<LiveOutput status=\{projection\} ppt=\{livePpt\}/);
- assert.match(main,/cueId: \['image','video','ppt'\]/);
+ assert.match(main,/cueId: \['image','video','ppt','window'\]/);
  const committed=rust.slice(rust.indexOf('pub fn projection_live_frame'),rust.indexOf('pub async fn projection_ready'));
  assert.match(committed,/p\.presented\.clone\(\)/);
  assert.doesNotMatch(committed,/p\.frame/);

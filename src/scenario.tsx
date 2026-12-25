@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
-import { Plus, Ellipsis, Image, Film, Presentation, GripVertical } from 'lucide-react';
+import { Plus, Ellipsis, Image, Film, Presentation, GripVertical, FileText, Globe, AppWindow } from 'lucide-react';
 import { moveCue, type Cue } from './scenario-order';
-const labels = {image:'Ảnh',video:'Video',ppt:'PowerPoint'};
+const labels = {image:'Ảnh',video:'Video',ppt:'PowerPoint',pdf:'PDF',website:'Website',shortcut:'Shortcut'};
 export function Scenario({items, selected, live, query, onSelect, onChange, onAdd, picking}: {
   items:Cue[];selected:string;live?:string|null;query:string;onSelect:(id:string)=>void;
   onChange:(change:(items:Cue[])=>Cue[])=>void;onAdd:()=>void;picking:boolean;
@@ -21,7 +21,7 @@ export function Scenario({items, selected, live, query, onSelect, onChange, onAd
           onPointerUp={e=>{const d=drag.current;drag.current=null;setDrop(null);if(d?.moved&&list.current?.contains(document.elementFromPoint(e.clientX,e.clientY)))onChange(prev=>moveCue(prev,d.id,d.target,d.after,e.shiftKey?crypto.randomUUID():undefined));}}
           onPointerCancel={()=>{drag.current=null;setDrop(null);}}><GripVertical size={13}/></button>
         <button className="cue-select" title={m.name} aria-pressed={selected===m.id} onClick={()=>{onSelect(m.id);setMenu('');}}>
-          <span className="cue-number">{i+1}</span>{m.type==='image'?<Image size={14}/>:m.type==='video'?<Film size={14}/>:<Presentation size={14}/>}
+          <span className="cue-number">{i+1}</span>{m.type==='image'?<Image size={14}/>:m.type==='video'?<Film size={14}/> :m.type==='pdf'?<FileText size={14}/>:m.type==='website'?<Globe size={14}/>:m.type==='shortcut'?<AppWindow size={14}/>:<Presentation size={14}/>}
           <span className="cue-description"><strong>{m.name}</strong><small>{labels[m.type]}</small></span>
         </button>
         <button className="icon-btn cue-menu" aria-label={'Tùy chỉnh '+m.name} onClick={()=>setMenu(menu===m.id?'':m.id)}><Ellipsis size={15}/></button>

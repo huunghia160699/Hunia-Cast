@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { native, type OutputFrame, type VideoControl } from './native';
 import { WindowFeed } from './window-feed';
+import { routeMedia } from './audio-routing';
 
 type Layers = { current: OutputFrame | null; pending: OutputFrame | null };
 
@@ -12,13 +13,14 @@ export function ProjectionView() {
   const latest = useRef(0);
   const active = useRef(0);
   const videos = useRef(new Map<number, HTMLVideoElement>());
+  const sink = useRef('');
   function report(video: HTMLVideoElement, revision: number, error?: string) {
     void native.projectionVideoReport({ revision, time: video.currentTime || 0,
       duration: Number.isFinite(video.duration) ? video.duration : 0, paused: video.paused,
       volume: video.volume, ended: video.ended, error }).catch(() => {});
   }
   async function play(video: HTMLVideoElement, revision: number) {
-    try { await video.play(); report(video, revision); }
+    try { await routeMedia(video,sink.current); await video.play(); report(video, revision); }
     catch { report(video, revision, 'Không phát được video. Hãy kiểm tra codec và thử Phát.'); }
   }
   useEffect(() => {
@@ -49,6 +51,7 @@ export function ProjectionView() {
         for (const video of videos.current.values()) video.pause();
         setLayers({ current: null, pending: null });
       }),
+      listen<string>('projection-audio-route',({payload})=>{const video=videos.current.get(active.current);sink.current=payload;if(video)void routeMedia(video,payload).catch(e=>{video.pause();report(video,active.current,String(e));});}),
       listen<VideoControl>('projection-video-control', ({payload}) => {
         const video = videos.current.get(payload.revision);
         if (!video || active.current !== payload.revision) return;
@@ -111,7 +114,7 @@ export function ProjectionView() {
       const pending = layers.pending?.revision === data.revision;
       return <div key={data.revision} className={'audience-layer' + (pending ? ' pending' : '')} aria-hidden={pending}>
         {frame.kind === 'image' && frame.dataUrl && <img src={frame.dataUrl} style={{objectFit: frame.fit}} alt="" onLoad={pending ? e => void reveal(e.currentTarget, data) : undefined} onError={pending ? () => reject(data) : undefined}/>}
-        {frame.kind === 'video' && frame.dataUrl && <video ref={el => { if (el) videos.current.set(data.revision, el); else videos.current.delete(data.revision); }} src={frame.dataUrl} style={{objectFit: frame.fit}} playsInline preload="auto" onLoadedData={pending ? e => { const video = e.currentTarget; video.volume = frame.volume ?? 1; video.muted = video.volume === 0; promote(data); } : undefined} onError={e => pending ? reject(data) : report(e.currentTarget, data.revision, 'Video hoặc codec không được hỗ trợ.')} onTimeUpdate={e => report(e.currentTarget, data.revision)} onPlay={e => report(e.currentTarget, data.revision)} onPause={e => report(e.currentTarget, data.revision)} onEnded={e => report(e.currentTarget, data.revision)} onVolumeChange={e => report(e.currentTarget, data.revision)}/>}
+        {frame.kind === 'video' && frame.dataUrl && <video ref={el => { if (el) videos.current.set(data.revision, el); else videos.current.delete(data.revision); }} src={frame.dataUrl} style={{objectFit: frame.fit}} playsInline preload="auto" onLoadedData={pending ? e => { const video = e.currentTarget; video.volume = frame.volume ?? 1; video.muted = video.volume === 0; sink.current=frame.sinkId??''; promote(data); } : undefined} onError={e => pending ? reject(data) : report(e.currentTarget, data.revision, 'Video hoặc codec không được hỗ trợ.')} onTimeUpdate={e => report(e.currentTarget, data.revision)} onPlay={e => report(e.currentTarget, data.revision)} onPause={e => report(e.currentTarget, data.revision)} onEnded={e => report(e.currentTarget, data.revision)} onVolumeChange={e => report(e.currentTarget, data.revision)}/>}
         {frame.kind === 'window' && frame.dataUrl && <WindowFeed token={frame.dataUrl} fit={frame.fit} onReady={pending ? () => promote(data) : undefined} onFailure={pending ? () => reject(data) : undefined}/>}
         {frame.kind === 'ppt' && (staticPpt?.revision === data.revision || frame.pptImage) && <img alt="" src={staticPpt?.revision === data.revision ? staticPpt.url : frame.pptImage} style={{objectFit:'contain'}}/>}
         {frame.kind === 'test' && <div className="test-pattern"><div className="test-bars">{['#fff','#fbdf24','#25d9da','#26dc55','#d325c5','#ef2525','#2353ef'].map(c => <div style={{background:c}} key={c}/>)}</div><div className="test-center"><strong>Hunia Cast</strong><span>KIỂM TRA MÁY CHIẾU</span><span className="test-size">Hunia Cast · Output</span></div><div className="test-bottom"/></div>}

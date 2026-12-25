@@ -8,6 +8,7 @@ pub struct CaptureStore(Mutex<HashMap<String, Arc<Session>>>);
 struct Session {
     hwnd: usize,
     pid: u32,
+    owned_label: Option<String>,
     last_read: Mutex<Instant>,
     frame: Mutex<Latest>,
 }
@@ -58,7 +59,8 @@ fn session(app: &AppHandle, token: &str) -> Result<Arc<Session>, String> {
 
 pub fn validate(app: &AppHandle, token: &str) -> Result<(), String> {
     let s = session(app, token)?;
-    platform::visible(s.hwnd, s.pid)?;
+    validate_website(&app,s.as_ref())?;
+    platform::visible(s.hwnd, s.pid, s.owned_label.is_some())?;
     let mut last = s.last_read.lock().map_err(|_| "Capture state unavailable")?;
     *last = Instant::now();
     let frame = s.frame.lock().map_err(|_| "Capture frame unavailable")?;
@@ -77,8 +79,31 @@ pub async fn window_capture_start(app: AppHandle, window: WebviewWindow, token: 
 // The PPT backend supplies a verified, owned Slide Show HWND. No arbitrary
 // renderer-provided HWND can use this exemption from application inventory.
 pub async fn start_session(app: AppHandle, token: String, hwnd: usize, pid: u32, verified_ppt: bool) -> Result<(), String> {
+    start_internal(app,token,hwnd,pid,verified_ppt,None).await
+}
+#[cfg(windows)]
+pub async fn start_website(app:AppHandle,token:String,source:WebviewWindow)->Result<(),String>{
+    if !source.label().starts_with("website-"){return Err("Invalid website capture".into());}
+    let hwnd=source.hwnd().map_err(|e|e.to_string())?.0 as usize;
+    let label=source.label().to_owned();
+    start_internal(app,token,hwnd,std::process::id(),true,Some(label)).await
+}
+fn validate_website(app:&AppHandle,s:&Session)->Result<(),String>{
+    #[cfg(windows)]
+    if let Some(label)=&s.owned_label{
+        let hwnd=app.get_webview_window(label).and_then(|w|w.hwnd().ok()).map(|h|h.0 as usize);
+        if hwnd!=Some(s.hwnd){return Err("Website đã đóng.".into());}
+    }
+    let _=(app,s);Ok(())
+}
+pub fn close_website(app:&AppHandle,label:&str){
+    if let Ok(mut map)=app.state::<CaptureStore>().0.lock(){
+        map.retain(|_,s|{if s.owned_label.as_deref()==Some(label){if let Ok(mut f)=s.frame.lock(){f.closed=true;}false}else{true}});
+    }
+}
+async fn start_internal(app:AppHandle,token:String,hwnd:usize,pid:u32,verified_ppt:bool,owned_label:Option<String>)->Result<(),String>{
     if !crate::video::valid_id(&token) { return Err("Invalid capture token".into()); }
-    let s = Arc::new(Session { hwnd, pid, last_read: Mutex::new(Instant::now()), frame: Mutex::new(Latest::default()) });
+    let s = Arc::new(Session { hwnd, pid, owned_label, last_read: Mutex::new(Instant::now()), frame: Mutex::new(Latest::default()) });
     {
         let store = app.state::<CaptureStore>();
         let mut registry = store.0.lock().map_err(|_| "Capture store unavailable")?;
@@ -102,7 +127,8 @@ pub async fn window_capture_frame(app: AppHandle, window: WebviewWindow, token: 
     if !matches!(window.label(), "main" | "projection") { return Err("Invalid capture reader".into()); }
     let s = session(&app, &token)?;
     *s.last_read.lock().map_err(|_| "Capture state unavailable")? = Instant::now();
-    platform::visible(s.hwnd, s.pid)?;
+    validate_website(&app,s.as_ref())?;
+    platform::visible(s.hwnd, s.pid, s.owned_label.is_some())?;
     // Clone the Arc, not the frame bytes, under the lock. Readers must never
     // hold up the WGC producer while copying data into their IPC response.
     let (sequence,jpeg) = {
@@ -121,8 +147,8 @@ pub async fn window_capture_frame(app: AppHandle, window: WebviewWindow, token: 
 #[cfg(not(windows))]
 mod platform {
     use super::*;
-    pub fn visible(_: usize, _: u32) -> Result<(), String> { Err("Chỉ hỗ trợ thu hình cửa sổ trên Windows.".into()) }
-    pub fn start(_: Arc<Session>, _: bool) -> Result<(), String> { visible(0, 0) }
+    pub fn visible(_: usize, _: u32, _: bool) -> Result<(), String> { Err("Chỉ hỗ trợ thu hình cửa sổ trên Windows.".into()) }
+    pub fn start(_: Arc<Session>, _: bool) -> Result<(), String> { visible(0, 0,false) }
 }
 
 #[cfg(windows)]
@@ -138,12 +164,12 @@ mod platform {
     };
     use jpeg_encoder::{Encoder, ColorType};
 
-    fn same_window(hwnd: usize, pid: u32) -> bool {
+    fn same_window(hwnd: usize, pid: u32, allow_own:bool) -> bool {
         let mut actual = 0;
-        unsafe { IsWindow(hwnd as HWND) != 0 && GetWindowThreadProcessId(hwnd as HWND, &mut actual) != 0 && actual == pid && pid != std::process::id() }
+        unsafe { IsWindow(hwnd as HWND) != 0 && GetWindowThreadProcessId(hwnd as HWND, &mut actual) != 0 && actual == pid && (allow_own || pid != std::process::id()) }
     }
-    pub fn visible(hwnd: usize, pid: u32) -> Result<(), String> {
-        if !same_window(hwnd, pid) { return Err("Cửa sổ đã đóng. Chọn lại nguồn.".into()); }
+    pub fn visible(hwnd: usize, pid: u32, allow_own:bool) -> Result<(), String> {
+        if !same_window(hwnd, pid, allow_own) { return Err("Cửa sổ đã đóng. Chọn lại nguồn.".into()); }
         if unsafe { IsIconic(hwnd as HWND) != 0 || IsWindowVisible(hwnd as HWND) == 0 } {
             return Err("Cửa sổ đang thu nhỏ hoặc ẩn. Hãy khôi phục cửa sổ.".into());
         }
@@ -163,8 +189,8 @@ mod platform {
                 rgb:Vec::new(),quality:CaptureQuality::default() })
         }
         fn on_frame_arrived(&mut self, frame: &mut Frame<'_>, control: InternalCaptureControl) -> Result<(), Self::Error> {
-            if !same_window(self.session.hwnd, self.session.pid) { control.stop(); return Ok(()); }
-            if visible(self.session.hwnd, self.session.pid).is_err() || self.last_frame.elapsed() < FRAME_INTERVAL { return Ok(()); }
+            if !same_window(self.session.hwnd, self.session.pid,self.session.owned_label.is_some()) { control.stop(); return Ok(()); }
+            if visible(self.session.hwnd, self.session.pid,self.session.owned_label.is_some()).is_err() || self.last_frame.elapsed() < FRAME_INTERVAL { return Ok(()); }
             self.last_frame = Instant::now();
             // Only sample the selected WGC surface. Preserve source detail up to 1440p,
             // never upscale smaller windows; drop frames rather than queue them.
@@ -215,7 +241,7 @@ mod platform {
         }
     }
     pub fn start(session: Arc<Session>, verified_ppt: bool) -> Result<(), String> {
-        visible(session.hwnd, session.pid)?;
+        visible(session.hwnd, session.pid,session.owned_label.is_some())?;
         if !verified_ppt && !crate::inventory::is_listed_window(session.hwnd, session.pid) {
             return Err("Nguồn không phải cửa sổ ứng dụng hợp lệ.".into());
         }
@@ -232,9 +258,9 @@ mod platform {
             // consuming frames (including after Stop/switch), release WGC.
             loop {
                 std::thread::sleep(Duration::from_millis(200));
-                if capture.is_finished() || !same_window(session.hwnd, session.pid) ||
+                if capture.is_finished() || session.frame.lock().map_or(true,|f|f.closed) || !same_window(session.hwnd, session.pid,session.owned_label.is_some()) ||
                     session.last_read.lock().map_or(true, |t| t.elapsed() > Duration::from_secs(5)) { break; }
-                if visible(session.hwnd, session.pid).is_err() {
+                if visible(session.hwnd, session.pid,session.owned_label.is_some()).is_err() {
                     if let Ok(mut f) = session.frame.lock() { f.jpeg = Arc::default(); }
                 }
             }

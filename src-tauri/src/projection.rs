@@ -20,10 +20,13 @@ pub struct Frame {
     ppt_native: bool,
     #[serde(default)]
     cue_id: Option<String>,
+    #[serde(default)]
+    sink_id: Option<String>,
 }
 fn ppt_native_default() -> bool { true }
 impl Frame {
     fn validate(&self) -> Result<(), String> {
+        if self.sink_id.as_ref().is_some_and(|s|s.len()>4096) {return Err("Invalid audio device".into());}
         if self.cue_id.as_ref().is_some_and(|id| !crate::video::valid_id(id)) { return Err("Invalid cue ID".into()); }
         if self.volume.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) { return Err("Invalid video volume".into()); }
         if !matches!(self.fit.as_str(), "contain" | "cover") { return Err("Invalid fit mode".into()); }
@@ -412,13 +415,13 @@ mod tests {
 
     #[test]
     fn validates_local_images_video_tokens_and_test_frames() {
-        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None, slide: None, ppt_image: None, ppt_native: false, cue_id: None };
+        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None, slide: None, ppt_image: None, ppt_native: false, cue_id: None, sink_id: None };
         assert!(valid.validate().is_ok());
         let remote = Frame { data_url: Some("https://example.com/a.png".into()), ..valid.clone() };
         assert!(remote.validate().is_err());
         let svg = Frame { data_url: Some("data:image/svg+xml;base64,AAAA".into()), ..valid.clone() };
         assert!(svg.validate().is_err());
-        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None, slide: None, ppt_image: None, ppt_native: false, cue_id: None };
+        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None, slide: None, ppt_image: None, ppt_native: false, cue_id: None, sink_id: None };
         assert!(test.validate().is_ok());
         assert!(Frame { kind:"video".into(), ..test.clone() }.validate().is_err());
         assert!(Frame { kind:"video".into(), data_url: Some("f467b0d2-5b97-4d06-a099-27221b17ee12".into()), ..test }.validate().is_ok());
@@ -428,3 +431,10 @@ mod tests {
 
 
 
+
+#[tauri::command]
+pub fn projection_audio_route(app:AppHandle,window:WebviewWindow,sink_id:String)->Result<(),String>{
+ require(&window,"main")?;
+ if sink_id.len()>4096{return Err("Invalid audio device".into());}
+ app.emit_to(LABEL,"projection-audio-route",sink_id).map_err(|e|e.to_string())
+}

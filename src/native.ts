@@ -3,9 +3,12 @@ export interface Display { id: string; name: string; x: number; y: number; width
 export interface AppWindow { id: string; title: string; appName: string; pid: number; minimized: boolean }
 export interface Preferences { showMinimized: boolean; refreshSeconds: number }
 export interface UpdateConfiguration { configured: boolean; development: boolean; channel: string; version: string }
-export type ProjectionFrame = { kind: 'image' | 'video' | 'window' | 'ppt' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number; slide?: number; pptImage?: string; pptNative?: boolean; cueId?: string };
+export type ProjectionFrame = { kind: 'image' | 'video' | 'window' | 'ppt' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number; slide?: number; pptImage?: string; pptNative?: boolean; cueId?: string; sinkId?:string };
+export interface AudioSession {id:string;name:string;pid:number;volume:number;muted:boolean}
+export interface PdfPage {count:number;url:string|null}
+export interface SavedScenario {data:unknown;sources:DroppedSource[];failed:number}
 export interface VideoSource { id: string; name: string; url: string }
-export interface DroppedSource { id: string; name: string; url: string; kind: 'image' | 'video' | 'ppt' }
+export interface DroppedSource { id: string; name: string; url: string; kind: 'image' | 'video' | 'ppt' | 'pdf' | 'shortcut' | 'audio' }
 export interface PptInfo { count: number }
 export interface PptSlide { url: string; note: string }
 export interface PptStatus { active: boolean; id: string; index: number; mode?: "native" | "static" }
@@ -17,6 +20,13 @@ export interface UpdateInfo { available: boolean; version: string | null; notes:
 export const defaults: Preferences = { showMinimized: true, refreshSeconds: 5 };
 export const desktop = isTauri();
 export const native = {
+  audioPick:(id:string)=>invoke<DroppedSource|null>('audio_pick',{id}),
+  audioSessions:(action:'list'|'volume'|'mute',id?:string,value?:number)=>invoke<AudioSession[]>('audio_sessions',{action,id:id??null,value:value??null}),
+  pdfPage:(id:string,page:number)=>invoke<PdfPage>('pdf_page',{id,page}),
+  websiteOpen:(id:string,url:string,token:string)=>invoke<void>('website_open',{id,url,token}),
+  shortcutLaunch:(id:string)=>invoke<string>('shortcut_launch',{id}),
+  saveScenario:(data:unknown,ids:string[])=>invoke<void>('scenario_save',{data,ids}),
+  loadScenario:()=>invoke<SavedScenario|null>('scenario_load'),
   pptPick: (id: string) => invoke<VideoSource | null>('ppt_pick', { id }),
   pptInfo: (id: string) => invoke<PptInfo>('ppt_info', { id }),
   pptSlide: (id: string, index: number, thumbnail = false) => invoke<PptSlide>('ppt_slide', { id, index, thumbnail }),
@@ -28,6 +38,7 @@ export const native = {
   importDropped: (id: string, path: string) => invoke<DroppedSource>('media_import_dropped', { id, path }),
   mediaPick: (ids: string[]) => invoke<{sources:DroppedSource[];failed:number}>('media_pick',{ids}),
   videoPick: (id: string) => invoke<VideoSource | null>('video_pick', { id }),
+  projectionAudioRoute:(sinkId:string)=>invoke<void>('projection_audio_route',{sinkId}),
   projectionVideoControl: (revision: number, action: VideoControl['action'], value?: number) => invoke<void>('projection_video_control', { revision, action, value: value ?? null }),
   projectionVideoReport: (playback: VideoPlayback) => invoke<void>('projection_video_report', { playback }),
   projectionStart: (displayId: string, frame: ProjectionFrame) => invoke<void>('projection_start', { displayId, frame }),

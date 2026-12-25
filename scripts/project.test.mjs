@@ -145,7 +145,7 @@ test('native file drops are authorized by the OS and video/audio transports shar
   assert.doesNotMatch(ui, /<footer>|<header className="topbar">|controls=\{!isLiveVideoPreview\}/);
 });
 
-test('compact projection toolbar, quick-audio column and main-only fullscreen', () => {
+test('compact projection toolbar, quick-audio tags beneath output and main-only fullscreen', () => {
   const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
   const css = readFileSync(new URL('../src/style.css', import.meta.url),'utf8');
   const capability = json('src-tauri/capabilities/control-fullscreen.json');
@@ -153,8 +153,9 @@ test('compact projection toolbar, quick-audio column and main-only fullscreen', 
   for (const label of ['Chiếu video', 'Kiểm tra', 'Màn hình đen', 'Dừng', 'Fill']) assert.ok(toolbar.includes(label));
   assert.doesNotMatch(ui, /output-caption|outputName/);
   assert.match(css, /\.projection-toolbar \{[^}]*flex-wrap: nowrap/);
-  assert.match(css, /\.soundboard-column \.sound-grid \{[^}]*flex-direction:column/);
-  assert.match(css, /\.soundboard-column \.sound-pad \{[^}]*width:100%[^}]*height:28px/);
+  assert.match(css, /\.playback-stack \.sound-grid \{[^}]*flex-wrap: wrap/);
+  assert.match(css, /\.playback-stack \.sound-pad \{[^}]*height: 26px/);
+  assert.ok(ui.indexOf('<Soundboard notify=')>ui.indexOf('<div className="playback-stack">'));
   assert.match(ui, /control\.label !== 'main'/);
   assert.match(ui, /control\.setFullscreen\(next\)/);
   assert.match(ui, /event\.key === 'Escape' && controlFullscreen/);

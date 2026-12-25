@@ -8,6 +8,8 @@ mod dev_sync;
 mod video;
 mod capture;
 mod powerpoint;
+mod local_source;
+mod audio_sessions;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -19,6 +21,7 @@ fn main() {
         .manage(video::VideoStore::default())
         .manage(capture::CaptureStore::default())
         .manage(powerpoint::PptStore::default())
+        .manage(local_source::AssetStore::default())
         .on_webview_event(|webview, event| {
             if webview.label() == "main" {
                 if let tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
@@ -29,7 +32,8 @@ fn main() {
         .on_window_event(|window, event| {
             if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
                 projection::close_output(window.app_handle());
-            }
+                for (label,w) in window.app_handle().webview_windows(){if label.starts_with("website-"){let _=w.destroy();}}
+            } else if window.label().starts_with("website-") && matches!(event,tauri::WindowEvent::Destroyed){capture::close_website(window.app_handle(),window.label());}
         })
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
@@ -59,7 +63,15 @@ fn main() {
             video::video_pick,
             video::media_pick,
             video::media_import_dropped,
+            video::audio_pick,
+            local_source::scenario_save,
+            local_source::scenario_load,
+            local_source::pdf_page,
+            local_source::shortcut_launch,
+            local_source::website_open,
+            audio_sessions::audio_sessions,
             projection::projection_video_control,
+            projection::projection_audio_route,
             projection::projection_video_report,
             projection::projection_stop
         ])

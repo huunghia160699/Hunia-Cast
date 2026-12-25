@@ -1,4 +1,4 @@
-export type Cue = { id: string; sourceId?: string; name: string; url: string; type: 'image' | 'video' | 'ppt'; file?: File };
+export type Cue = { id: string; sourceId?: string; name: string; url: string; type: 'image' | 'video' | 'ppt' | 'pdf' | 'website' | 'shortcut'; file?: File };
 export function moveCue(items: Cue[], id: string, target: string | null, after: boolean, copyId?: string): Cue[] {
   const item = items.find(m => m.id === id);
   if (!item || (!copyId && target === id)) return items;

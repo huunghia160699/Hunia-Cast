@@ -1,17 +1,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, CircleAlert, ArrowDownToLine, X, Plus, ChevronDown, Maximize, Minimize } from 'lucide-react';
+import { Monitor, MonitorPlay, AppWindow as WindowIcon, RefreshCw, Search, Settings, CircleAlert, ArrowDownToLine, X, Plus, ChevronDown, Maximize, Minimize, Save, FolderOpen } from 'lucide-react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { listen } from '@tauri-apps/api/event';
 import { Transport } from './transport';
 import { WindowFeed } from './window-feed';
 import { usePowerPoint, PptPreview, PptControls } from './ppt-controls';
 import { ProjectionView } from './projection';
-import { Soundboard } from './soundboard';
+import { Soundboard, initialSounds, type Sound, type SoundControls } from './soundboard';
+import { routeMedia } from './audio-routing';
 import { Scenario } from './scenario';
 import { LiveOutput } from './live-output';
 import type { Cue } from './scenario-order';
-import { desktop, native, defaults, identity, type Display, type AppWindow, type Preferences, type UpdateConfiguration, type UpdateInfo, type ProjectionFrame, type ProjectionStatus, type VideoControl } from './native';
+import { desktop, native, defaults, identity, type Display, type AppWindow, type Preferences, type UpdateConfiguration, type UpdateInfo, type ProjectionFrame, type ProjectionStatus, type VideoControl, type DroppedSource } from './native';
 import './style.css';
 
 const errorMessage = (e: unknown) => String(e);
@@ -29,7 +30,18 @@ function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [media, setMedia] = useState<Cue[]>([]);
   const [selectedMedia, setSelectedMedia] = useState('');
-  const [audioHost,setAudioHost]=useState<HTMLDivElement|null>(null);
+  const [sounds,setSounds]=useState<Sound[]>(initialSounds);
+  const soundControls=useRef<SoundControls>(null);
+  const [masterMuted,setMasterMuted]=useState(false);
+  const [sinkId,setSinkId]=useState('');
+  const [webEntry,setWebEntry]=useState(false);
+  const [webUrl,setWebUrl]=useState('');
+  const [pdf,setPdf]=useState<{id:string;page:number;count:number;url:string|null;error?:string}|null>(null);
+  const [livePdf,setLivePdf]=useState<{cue:Cue;page:number;count:number}|null>(null);
+  const [sourceCapture,setSourceCapture]=useState<{id:string;token:string;ready:boolean;failed?:boolean}|null>(null);
+  const sourceSelection=useRef('');
+  sourceSelection.current=selectedMedia;
+  const [openingSource,setOpeningSource]=useState(false);
   const [videoPicking, setVideoPicking] = useState(false);
   const [videoVolume, setVideoVolume] = useState(100);
   const [localVideo, setLocalVideo] = useState({ time: 0, duration: 0, paused: true });
@@ -56,12 +68,14 @@ function App() {
         setDragging(false);
         const items = await Promise.allSettled(payload.map(path => native.importDropped(crypto.randomUUID(), path)));
         if (!alive) return;
-        const accepted = items.flatMap(item => item.status === 'fulfilled' ? [{ ...item.value, type: item.value.kind }] : []);
+        const imported=items.flatMap(item=>item.status==='fulfilled'?[item.value]:[]);
+        const accepted = imported.filter(isVisualSource).map(source=>({...source,type:source.kind}));
+        addDroppedAudio(imported);
         if (accepted.length) {
           setMedia(prev => [...prev, ...accepted]);
           setSelectedMedia(accepted[0].id); setSelectedWindow('');
         }
-        if (accepted.length !== items.length) setNotice('Một số tệp không hỗ trợ hoặc không đọc được.');
+        if (imported.length !== items.length) setNotice('Một số tệp không hỗ trợ hoặc không đọc được.');
       }),
       listen('tauri://drag-enter', () => setDragging(true)),
       listen('tauri://drag-leave', () => setDragging(false)),
@@ -223,25 +237,75 @@ function App() {
   const chosenWindow = windows.find(w => identity(w) === selectedWindow);
   const chosenDisplay = displays.find(d => d.id === selectedDisplay && !d.primary);
   const chosenMedia = media.find(m => m.id === selectedMedia);
+  const assetId=chosenMedia?.sourceId??chosenMedia?.id;
+  useEffect(()=>{
+    setPdf(null);
+    if(chosenMedia?.type!=='pdf'||!assetId)return;
+    let alive=true;void native.pdfPage(assetId,1).then(p=>{if(alive)setPdf({id:chosenMedia.id,page:1,count:p.count,url:p.url});}).catch(e=>{if(alive)setPdf({id:chosenMedia.id,page:1,count:0,url:null,error:String(e)});});
+    return()=>{alive=false;};
+  },[chosenMedia?.id,assetId,chosenMedia?.type]);
+  function isVisualSource(source:DroppedSource):source is DroppedSource & {kind:Exclude<DroppedSource['kind'],'audio'>}{return source.kind!=='audio';}
+  function addDroppedAudio(sources:DroppedSource[]){const audio=sources.filter(s=>s.kind==='audio');if(audio.length)setSounds(prev=>[...prev,...audio.map(s=>({id:s.id,sourceId:s.id,name:s.name.replace(/\.[^.]+$/,''),fileName:s.name,url:s.url,volume:75,loop:false,fadeIn:0,fadeOut:0}))]);}
+  async function openSelectedSource(){
+    if(!chosenMedia||openingSource||!desktop)return;
+    const cue=chosenMedia;const token=crypto.randomUUID();setOpeningSource(true);setSourceCapture(null);
+    try{
+      if(cue.type==='website')await native.websiteOpen(cue.id,cue.url,token);
+      else if(cue.type==='shortcut'){
+        const name=await native.shortcutLaunch(cue.sourceId??cue.id);
+        let found:AppWindow|undefined;
+        for(let n=0;n<15;n++){
+          await new Promise(r=>setTimeout(r,600));
+          if(sourceSelection.current!==cue.id)return;
+          const list=await native.windows();setWindows(list);
+          const matches=list.filter(w=>!w.minimized&&name&&w.appName.toLowerCase()===name.toLowerCase());
+          if(matches.length===1){found=matches[0];break;}
+          if(matches.length>1){setNotice('Có nhiều cửa sổ ứng dụng. Hãy chọn đúng cửa sổ trong danh sách.');return;}
+        }
+        if(!found){setNotice('Đã mở shortcut. Hãy chọn cửa sổ ứng dụng từ danh sách.');return;}
+        await native.captureStart(token,found.id,found.pid);
+      }else return;
+      if(sourceSelection.current===cue.id)setSourceCapture({id:cue.id,token,ready:false});
+    }catch(e){setNotice(String(e));}finally{setOpeningSource(false);}
+  }
+  function addWebsite(){
+    try{const url=new URL(webUrl.includes('://')?webUrl:'https://'+webUrl);if(!['http:','https:'].includes(url.protocol)||!url.hostname||url.username||url.password)throw new Error('Chỉ hỗ trợ địa chỉ HTTP/HTTPS.');
+      const cue:Cue={id:crypto.randomUUID(),name:url.hostname,url:url.href,type:'website'};setMedia(prev=>[...prev,cue]);setSelectedMedia(cue.id);setSelectedWindow('');setWebEntry(false);setWebUrl('');
+    }catch(e){setNotice(String(e));}
+  }
+  async function saveScenario(){
+    if(!desktop){setNotice('Lưu kịch bản yêu cầu ứng dụng Windows.');return;}
+    try{
+      const ids=[...new Set([...media.filter(m=>m.type!=='website').map(m=>m.sourceId??m.id),...sounds.flatMap(s=>s.sourceId?[s.sourceId]:[])])];
+      await native.saveScenario({cues:media.map(({id,sourceId,name,type,url})=>({id,sourceId,name,type,url:type==='website'?url:undefined})),sounds:sounds.map(({url,...s})=>s),sinkId},ids);
+      setNotice('Đã lưu kịch bản vào máy.');
+    }catch(e){setNotice('Lưu kịch bản: '+String(e));}
+  }
+  async function loadScenario(){
+    if(!desktop||projection.active){setNotice('Dừng trình chiếu trước khi mở kịch bản.');return;}
+    try{
+      const saved=await native.loadScenario();
+      if(!saved){setNotice('Chưa có kịch bản đã lưu.');return;}
+      const data=saved.data as {cues?:Cue[];sounds?:Sound[];sinkId?:string};
+      if(!Array.isArray(data.cues)||!Array.isArray(data.sounds))throw new Error('Kịch bản không hợp lệ.');
+      const assets=new Map(saved.sources.map(s=>[s.id,s]));
+      const restored=data.cues.flatMap(c=>{
+        if(c.type==='website'&&typeof c.url==='string')return [c];
+        const found=assets.get(c.sourceId??c.id);
+        return found&&found.kind===c.type?[{...c,url:found.url}]:[];
+      });
+      soundControls.current?.stopAll();setMedia(restored);
+      setSounds(data.sounds.map(s=>{const asset=s.sourceId?assets.get(s.sourceId):undefined;return {...s,url:asset?.kind==='audio'?asset.url:undefined};}));
+      setSelectedMedia(restored[0]?.id??'');setSelectedWindow('');setSourceCapture(null);
+      setNotice(saved.failed?'Đã mở kịch bản; một số tệp không còn tồn tại.':'Đã mở kịch bản.');
+    }catch(e){setNotice(String(e));}
+  }
+
   const livePptId = projection.ready && projection.kind === 'ppt' ? projection.pptId ?? undefined : undefined;
   const sameLiveCue = !!(livePptId && chosenMedia?.type==='ppt' && projection.cueId===chosenMedia.id);
   const livePpt = usePowerPoint(livePptId,!!livePptId,setNotice);
   const selectedPpt = usePowerPoint(chosenMedia?.type==='ppt' && !sameLiveCue ? chosenMedia.sourceId??chosenMedia.id : undefined,false,setNotice);
   const ppt = sameLiveCue ? livePpt : selectedPpt;
-  useEffect(() => {
-    if (!livePpt.active || settingsOpen) return;
-    const key = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.target instanceof HTMLInputElement ||
-          event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement ||
-          (event.target instanceof HTMLElement && event.target.isContentEditable)) return;
-      if (['ArrowRight','PageDown','ArrowLeft','PageUp'].includes(event.key)) {
-        event.preventDefault();
-        void livePpt.navigate(['ArrowRight','PageDown'].includes(event.key) ? 'next' : 'previous');
-      }
-    };
-    window.addEventListener('keydown',key);
-    return () => window.removeEventListener('keydown',key);
-  },[livePpt.active,livePpt.index,livePpt.navigate,settingsOpen]);
   const [windowCapture, setWindowCapture] = useState<{ selection: string; token: string } | null>(null);
   const [windowCaptureReady, setWindowCaptureReady] = useState(false);
   const [windowCaptureError, setWindowCaptureError] = useState('');
@@ -269,6 +333,7 @@ function App() {
   const liveDisplay = displays.find(d=>d.id===projection.displayId);
   const liveRatio = liveDisplay?.width && liveDisplay.height ? liveDisplay.width/liveDisplay.height : previewRatio;
   const liveVideo = projection.ready && projection.kind === 'video' ? projection.video : null;
+  const activeSourceCapture=sourceCapture?.id===selectedMedia?sourceCapture:null;
   const isLiveVideoPreview = !!(liveVideo && chosenMedia?.type === 'video' && projection.cueId === chosenMedia.id);
   useEffect(() => { if (!isLiveVideoPreview) previewVideoRef.current?.pause(); }, [isLiveVideoPreview, chosenMedia?.id]);
   useEffect(() => {
@@ -282,15 +347,15 @@ function App() {
     setLocalVideo({ time: 0, duration: 0, paused: true });
   }, [chosenMedia?.id]);
   useEffect(() => {
-    if (previewVideoRef.current) previewVideoRef.current.volume = videoVolume / 100;
-  }, [videoVolume, chosenMedia?.id]);
+    if (previewVideoRef.current) previewVideoRef.current.volume = videoVolume / 100; if (previewVideoRef.current) { previewVideoRef.current.muted=masterMuted||!!liveVideo; void routeMedia(previewVideoRef.current,sinkId).catch(e=>setNotice(String(e))); };
+  }, [videoVolume, chosenMedia?.id,masterMuted,sinkId,!!liveVideo]);
   const liveRevision = liveVideo?.revision;
   useEffect(() => {
     if (liveRevision === undefined) return;
     // A UI slider must not be driven by the slow status poll. Send the
     // requested value with the live revision, and keep it on the slider.
-    void native.projectionVideoControl(liveRevision, 'volume', videoVolume / 100).catch(e => setNotice(errorMessage(e)));
-  }, [liveRevision, videoVolume]);
+    void native.projectionVideoControl(liveRevision, 'volume', masterMuted?0:videoVolume / 100).catch(e => setNotice(errorMessage(e)));
+  }, [liveRevision, videoVolume,masterMuted]);
   function readPreview(video: HTMLVideoElement) {
     setLocalVideo({ time: video.currentTime || 0, duration: Number.isFinite(video.duration) ? video.duration : 0, paused: video.paused });
   }
@@ -314,8 +379,9 @@ function App() {
     try {
       const {sources,failed}=await native.mediaPick(Array.from({length:100},()=>crypto.randomUUID()));
       if(sources.length){
-        setMedia(prev=>[...prev,...sources.map(source=>({...source,type:source.kind}))]);
-        setSelectedMedia(sources[0].id);setSelectedWindow('');
+        const visual=sources.filter(isVisualSource);addDroppedAudio(sources);
+        setMedia(prev=>[...prev,...visual.map(source=>({...source,type:source.kind}))]);
+        if(visual.length){setSelectedMedia(visual[0].id);setSelectedWindow('');}
       }
       if(failed)setNotice('Một số tệp không hỗ trợ hoặc vượt giới hạn lựa chọn.');
     } catch(e){setNotice(errorMessage(e));}
@@ -332,12 +398,14 @@ function App() {
     if (items.length !== files.length) setNotice('Chọn ảnh, hoặc kéo video từ File Explorer vào ứng dụng.');
   }
   async function startProjection(kind: ProjectionFrame['kind'], pptNative = true) {
-    if (!chosenDisplay || projectionBusy) return;
+    const targetDisplay=kind==='black'&&projection.active?projection.displayId:chosenDisplay?.id;
+    if (!targetDisplay || projectionBusy) return;
     setProjectionBusy(true);
     setNotice('');
     try {
       let dataUrl: string | null = null;
       if (kind === 'image') {
+        if(chosenMedia?.type==='pdf'&&pdf?.id===chosenMedia.id&&pdf.url){dataUrl=pdf.url;}else {
         if (!chosenMedia || chosenMedia.type !== 'image') throw new Error('Chọn ảnh để trình chiếu.');
         if (chosenMedia.url.startsWith('data:image/')) dataUrl = chosenMedia.url;
         else {
@@ -349,22 +417,22 @@ function App() {
           reader.onerror = () => reject(new Error('Không đọc được ảnh.'));
           reader.readAsDataURL(file);
         });
-        }
+        }}
       }
       if (kind === 'ppt') {
         if (!chosenMedia || chosenMedia.type !== 'ppt' || !ppt.count || ppt.index < 1 || ppt.index > ppt.count) throw new Error('Chờ PowerPoint tải slide.');
         dataUrl = chosenMedia.sourceId ?? chosenMedia.id;
       }
       if (kind === 'window') {
-        if (!captureToken || !windowCaptureReady) throw new Error('Chưa nhận được hình ảnh cửa sổ.');
-        dataUrl = captureToken;
+        if(activeSourceCapture?.ready)dataUrl=activeSourceCapture.token;else{if (!captureToken || !windowCaptureReady) throw new Error('Chưa nhận được hình ảnh cửa sổ.');dataUrl = captureToken;}
       }
       if (kind === 'video') {
         if (!chosenMedia || chosenMedia.type !== 'video') throw new Error('Chọn video để trình chiếu.');
         previewVideoRef.current?.pause();
         dataUrl = chosenMedia.sourceId ?? chosenMedia.id;
       }
-      await native.projectionStart(chosenDisplay.id, { kind, dataUrl, fit, volume: kind === 'video' ? videoVolume / 100 : undefined, slide: kind === 'ppt' ? ppt.index : undefined, pptNative: kind === 'ppt' && pptNative, cueId: ['image','video','ppt'].includes(kind) ? chosenMedia?.id : undefined });
+      await native.projectionStart(targetDisplay, { kind, dataUrl, fit, volume: kind === 'video' ? (masterMuted?0:videoVolume / 100) : undefined, slide: kind === 'ppt' ? ppt.index : undefined, pptNative: kind === 'ppt' && pptNative, cueId: ['image','video','ppt','window'].includes(kind) ? chosenMedia?.id : undefined, sinkId:kind==='video'?sinkId:undefined });
+      if(kind==='image'&&chosenMedia?.type==='pdf'&&pdf)setLivePdf({cue:chosenMedia,page:pdf.page,count:pdf.count});
       const status = await native.projectionStatus();
       setProjection(status);
       if (status.error) setNotice(status.error);
@@ -377,24 +445,77 @@ function App() {
     catch (e) { setNotice(errorMessage(e)); }
     finally { setProjectionBusy(false); }
   }
+  const projectKind:ProjectionFrame['kind']=chosenWindow||chosenMedia?.type==='website'||chosenMedia?.type==='shortcut'?'window':chosenMedia?.type==='ppt'?'ppt':chosenMedia?.type==='video'?'video':'image';
+  const canProject=!!(desktop&&chosenDisplay&&!projectionBusy&&((chosenMedia?.type==='ppt')?ppt.count&&ppt.index>=1&&ppt.index<=ppt.count:chosenMedia?.type==='pdf'?pdf?.id===chosenMedia.id&&pdf.url:chosenMedia?.type==='website'||chosenMedia?.type==='shortcut'?activeSourceCapture?.ready:chosenMedia||captureToken&&windowCaptureReady));
+  const livePdfActive=!!(livePdf&&projection.ready&&projection.kind==='image'&&projection.cueId===livePdf.cue.id);
+  async function navigatePdf(target:number,live=false){
+    const cue=live?livePdf?.cue:chosenMedia;
+    const count=live?livePdf?.count:pdf?.count;
+    if(!cue||!count||target<1||target>count||projectionBusy)return;
+    setProjectionBusy(true);
+    try{
+      const p=await native.pdfPage(cue.sourceId??cue.id,target);
+      if(!p.url)throw new Error('Không đọc được trang PDF.');
+      if(live){
+        if(!livePdf||!projection.displayId||projection.cueId!==cue.id)return;
+        const previous=projection.presentedRevision;
+        await native.projectionStart(projection.displayId,{kind:'image',dataUrl:p.url,fit:'contain',cueId:cue.id});
+        let committed=false;
+        for(let n=0;n<30;n++){
+          await new Promise(r=>setTimeout(r,150));
+          const status=await native.projectionStatus();setProjection(status);
+          if(status.error)throw new Error(status.error);
+          if(!status.active)break;
+          if(status.cueId===cue.id&&status.presentedRevision!==previous){committed=true;break;}
+        }
+        if(!committed)throw new Error('Trang PDF chưa được xác nhận trên máy chiếu.');
+        setLivePdf({cue,page:target,count:p.count});
+      }else if(sourceSelection.current!==cue.id)return;
+      if(sourceSelection.current===cue.id)setPdf({id:cue.id,page:target,count:p.count,url:p.url});
+    }catch(e){setNotice(String(e));}finally{setProjectionBusy(false);}
+  }
+  useEffect(()=>{
+    const handler=(e:KeyboardEvent)=>{
+      if(e.repeat||e.altKey||e.metaKey)return;
+      const editing=e.target instanceof HTMLInputElement||e.target instanceof HTMLTextAreaElement||e.target instanceof HTMLSelectElement||(e.target instanceof HTMLElement&&e.target.isContentEditable);
+      if(e.ctrlKey&&e.key.toLowerCase()==='s'){e.preventDefault();void saveScenario();return;}
+      if(e.key==='F8'){e.preventDefault();soundControls.current?.stopAll();return;}
+      if(e.key==='F7'){e.preventDefault();if(projection.active&&!projectionBusy)void stopProjection();return;}
+      if(e.key==='F5'||e.key==='F6')e.preventDefault();
+      if(editing||settingsOpen||document.querySelector('[aria-label="Mixer"]'))return;
+      if(e.ctrlKey&&/^[1-9]$/.test(e.key)){e.preventDefault();soundControls.current?.trigger(Number(e.key)-1);return;}
+      if(e.ctrlKey)return;
+      if(e.key==='F5'){e.preventDefault();if(canProject)void startProjection(projectKind);}
+      if(e.key==='F6'){e.preventDefault();if(projection.active&&!projectionBusy)void startProjection('black');}
+      if(['ArrowRight','PageDown','ArrowLeft','PageUp'].includes(e.key)){
+        const next=['ArrowRight','PageDown'].includes(e.key);
+        if(livePpt.active){e.preventDefault();void livePpt.navigate(next?'next':'previous');}
+        else if(livePdfActive&&livePdf){e.preventDefault();void navigatePdf(livePdf.page+(next?1:-1),true);}
+      }
+    };
+    window.addEventListener('keydown',handler);return()=>window.removeEventListener('keydown',handler);
+  });
+  useEffect(()=>{if(desktop&&liveRevision!==undefined)void native.projectionAudioRoute(sinkId).catch(e=>setNotice(String(e)));},[sinkId,liveRevision]);
   return <div className="shell">
     <main>
       {notice && <div className="message" role="status"><CircleAlert size={16}/><span>{notice}</span><button className="icon-btn" aria-label="Đóng thông báo" onClick={() => setNotice('')}><X size={16}/></button></div>}
       {inventoryErrors.map(e => <div className="message error" key={e}>{e}</div>)}
       <div className="workspace">
         <section className={'panel sources' + (dragging ? ' drag-active' : '')} onDragOver={e => { e.preventDefault(); setDragging(true); }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }} onDrop={e => { e.preventDefault(); setDragging(false); if (!desktop) addMedia(e.dataTransfer.files); }}>
-          <div className="panel-head"><div className="panel-title"><h2>Kịch bản sự kiện</h2></div><button className="icon-btn" title="Thêm tệp" aria-label="Thêm tệp" disabled={videoPicking} onClick={()=>void addMediaPicker()}><Plus size={16}/></button></div>
+          <div className="panel-head"><div className="panel-title"><h2>Kịch bản sự kiện</h2></div><div className="source-tools"><button className="icon-btn" title="Lưu kịch bản (Ctrl+S)" onClick={()=>void saveScenario()}><Save size={14}/></button><button className="icon-btn" title="Mở kịch bản" onClick={()=>void loadScenario()}><FolderOpen size={14}/></button><button className="icon-btn" title="Thêm tệp" aria-label="Thêm tệp" disabled={videoPicking} onClick={()=>void addMediaPicker()}><Plus size={16}/></button></div></div>
           <div className="selected-preview-label">Xem trước</div>
           <div className="preview-stage selected-preview" style={{ '--preview-ratio': previewRatio } as React.CSSProperties}>
             <div className="preview-frame">
-            {chosenMedia ? chosenMedia.type === 'ppt' ? <PptPreview ppt={ppt} fit={fit}/> : chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : <video ref={previewVideoRef} key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} muted={!!liveVideo} playsInline preload="auto" onTimeUpdate={e => readPreview(e.currentTarget)} onLoadedMetadata={e => readPreview(e.currentTarget)} onPlay={e => readPreview(e.currentTarget)} onPause={e => readPreview(e.currentTarget)} onEnded={e => readPreview(e.currentTarget)} onError={() => setNotice('Không thể phát video đã chọn.')}/> : chosenWindow && captureToken ? <WindowFeed key={captureToken} token={captureToken} fit={fit} preview slowPreview={projection.ready && projection.kind === 'window'} onReady={() => setWindowCaptureReady(true)} onUnavailable={() => setWindowCaptureReady(false)}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={20} strokeWidth={1.5}/> : <MonitorPlay size={20} strokeWidth={1.5}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn nội dung từ kịch bản'}</span>{chosenWindow && <small>{windowCaptureError || 'Đang kết nối cửa sổ…'}</small>}{chosenWindow && windowCaptureError && !captureMinimized && <button className="subtle" onClick={() => setCaptureRetry(n => n + 1)}>Thử lại</button>}</div>}
+            {chosenMedia ? chosenMedia.type === 'ppt' ? <PptPreview ppt={ppt} fit={fit}/> : chosenMedia.type === 'image' ? <img className={'preview-media ' + fit} src={chosenMedia.url} alt={chosenMedia.name} onError={() => setNotice('Không thể đọc ảnh đã chọn.')}/> : chosenMedia.type==='pdf' ? pdf?.id===chosenMedia.id&&pdf.url?<img className="preview-media contain" src={pdf.url} alt="Trang PDF"/>:<div className="preview-empty"><span>{pdf?.error||'Đang đọc PDF…'}</span></div> : chosenMedia.type==='website'||chosenMedia.type==='shortcut' ? activeSourceCapture&&!activeSourceCapture.failed?<WindowFeed key={activeSourceCapture.token} token={activeSourceCapture.token} fit={fit} preview slowPreview onReady={()=>setSourceCapture(prev=>prev?.token===activeSourceCapture.token?{...prev,ready:true,failed:false}:prev)} onUnavailable={()=>setSourceCapture(prev=>prev?.token===activeSourceCapture.token?{...prev,ready:false,failed:true}:prev)} onFailure={()=>setSourceCapture(prev=>prev?.token===activeSourceCapture.token?{...prev,ready:false,failed:true}:prev)}/>:<div className="preview-empty"><button className="subtle" disabled={openingSource} onClick={()=>void openSelectedSource()}>{openingSource?'Đang mở…':chosenMedia.type==='website'?'Mở website':'Mở shortcut'}</button></div> : <video ref={previewVideoRef} key={chosenMedia.id} className={'preview-media ' + fit} src={chosenMedia.url} muted={masterMuted||!!liveVideo} playsInline preload="auto" onTimeUpdate={e => readPreview(e.currentTarget)} onLoadedMetadata={e => readPreview(e.currentTarget)} onPlay={e => readPreview(e.currentTarget)} onPause={e => readPreview(e.currentTarget)} onEnded={e => readPreview(e.currentTarget)} onError={() => setNotice('Không thể phát video đã chọn.')}/> : chosenWindow && captureToken ? <WindowFeed key={captureToken} token={captureToken} fit={fit} preview slowPreview={projection.ready && projection.kind === 'window'} onReady={() => setWindowCaptureReady(true)} onUnavailable={() => setWindowCaptureReady(false)}/> : <div className="preview-empty"><div className="preview-icon">{chosenWindow ? <WindowIcon size={20} strokeWidth={1.5}/> : <MonitorPlay size={20} strokeWidth={1.5}/>}</div><strong>{chosenWindow ? chosenWindow.appName : 'Chưa chọn nguồn'}</strong><span>{chosenWindow ? chosenWindow.title : 'Chọn nội dung từ kịch bản'}</span>{chosenWindow && <small>{windowCaptureError || 'Đang kết nối cửa sổ…'}</small>}{chosenWindow && windowCaptureError && !captureMinimized && <button className="subtle" onClick={() => setCaptureRetry(n => n + 1)}>Thử lại</button>}</div>}
             </div>
           </div>
           {chosenMedia?.type==='ppt'&&!sameLiveCue&&<div className="cue-ppt-nav"><button className="icon-btn" disabled={ppt.index<=1} onClick={()=>void ppt.navigate('previous')}>‹</button><span>{ppt.index} / {ppt.count}</span><button className="icon-btn" disabled={ppt.index>=ppt.count} onClick={()=>void ppt.navigate('next')}>›</button></div>}
+          {chosenMedia?.type==='pdf'&&pdf?.count?<div className="cue-ppt-nav"><button className="icon-btn" disabled={pdf.page<=1||projectionBusy} onClick={()=>void navigatePdf(pdf.page-1)}>‹</button><span>{pdf.page} / {pdf.count}</span><button className="icon-btn" disabled={pdf.page>=pdf.count||projectionBusy} onClick={()=>void navigatePdf(pdf.page+1)}>›</button></div>:null}
           <input hidden ref={mediaInput} type="file" multiple accept="image/*" onChange={e => { if (e.target.files) addMedia(e.target.files); e.target.value = ''; }}/>
           <div className="search"><Search size={16}/><input aria-label="Tìm nguồn" placeholder="Tìm nguồn" value={query} onChange={e => setQuery(e.target.value)}/>{query && <button className="icon-btn" aria-label="Xóa tìm kiếm" onClick={() => setQuery('')}><X size={14}/></button>}</div>
           <div className="media-section">
-            <div className="group-label">Tệp trình chiếu <span>{media.length}</span></div>
+            <div className="group-label">Tệp trình chiếu <button className="icon-btn" title="Thêm website" onClick={()=>setWebEntry(!webEntry)}>+ Web</button><span>{media.length}</span></div>
+            {webEntry&&<form className="web-source-entry" onSubmit={e=>{e.preventDefault();addWebsite();}}><input autoFocus placeholder="https://…" value={webUrl} onChange={e=>setWebUrl(e.target.value)}/><button className="subtle">Thêm</button></form>}
             <Scenario items={media} selected={selectedMedia} live={projection.cueId} query={query} onSelect={id=>{setSelectedMedia(id);setSelectedWindow('');}} onChange={setMedia} onAdd={()=>void addMediaPicker()} picking={videoPicking}/>
           </div>
           <div className="applications-section">
@@ -410,7 +531,6 @@ function App() {
           </div>
 
         </section>
-        <Soundboard notify={setNotice} transportHost={audioHost}/>
         <section className="control-column">
           <section className="panel output">
           <div className="output-device-bar"><span className={'output-status'+(projection.ready?' on-air':'')}>{projection.ready?'Đang chiếu':'Đầu ra'}</span><div className="header-actions">
@@ -424,15 +544,16 @@ function App() {
             <div className="preview-frame"><LiveOutput status={projection} ppt={livePpt}/></div>
           </div>
           <div className="projection-toolbar">
-            <button className="primary" disabled={!desktop || !chosenDisplay || (!chosenMedia && (!captureToken || !windowCaptureReady)) || (chosenMedia?.type === 'ppt' && (!ppt.count || ppt.index < 1 || ppt.index > ppt.count)) || projectionBusy} onClick={() => void startProjection(chosenWindow ? 'window' : chosenMedia?.type === 'ppt' ? 'ppt' : chosenMedia?.type === 'video' ? 'video' : 'image')}><MonitorPlay size={16}/> {chosenWindow ? 'Chiếu ứng dụng' : chosenMedia?.type === 'ppt' ? 'Chiếu PPT' : chosenMedia?.type === 'video' ? 'Chiếu video' : 'Chiếu ảnh'}</button>
+            <button className="primary" title="Trình chiếu (F5)" disabled={!canProject} onClick={()=>void startProjection(projectKind)}><MonitorPlay size={16}/> {chosenWindow?'Chiếu ứng dụng':chosenMedia?.type==='ppt'?'Chiếu PPT':chosenMedia?.type==='video'?'Chiếu video':chosenMedia?.type==='pdf'?'Chiếu PDF':chosenMedia?.type==='website'?'Chiếu web':chosenMedia?.type==='shortcut'?'Chiếu ứng dụng':'Chiếu ảnh'}</button>
             {chosenMedia?.type === 'ppt' && <button className="subtle" title="Chỉ dùng khi cần chiếu ảnh slide, không có animation hoặc video nhúng" disabled={!desktop || !chosenDisplay || !ppt.count || projectionBusy} onClick={() => void startProjection('ppt',false)}>Slide tĩnh</button>}
             <button className="subtle" disabled={!desktop || !chosenDisplay || projectionBusy} onClick={() => void startProjection('test')}>Kiểm tra</button>
-            <button className="subtle" disabled={!projection.active || projectionBusy || !chosenDisplay} onClick={() => void startProjection('black')}>Màn hình đen</button>
-            <button className="stop-projection" disabled={!projection.active || projectionBusy} onClick={() => void stopProjection()}>Dừng</button>
+            <button className="subtle" disabled={!projection.active || projectionBusy} onClick={() => void startProjection('black')} title="Màn hình đen (F6)">Màn hình đen</button>
+            <button className="stop-projection" disabled={!projection.active || projectionBusy} onClick={() => void stopProjection()} title="Dừng (F7)">Dừng</button>
             <span className="toolbar-spacer"/>
             <button className="subtle fit-control" disabled={(!chosenMedia && !chosenWindow) || chosenMedia?.type === 'ppt'} onClick={() => setFit(fit === 'contain' ? 'cover' : 'contain')} title="Đổi tỷ lệ nội dung">{fit === 'contain' ? 'Fit' : 'Fill'}</button>
           </div>
-          {livePptId ? <PptControls key={livePptId} id={livePptId} ppt={livePpt}/> : chosenMedia?.type === 'ppt' && <PptControls key={chosenMedia.id} id={chosenMedia.sourceId??chosenMedia.id} ppt={ppt}/>}
+          {livePdfActive&&livePdf&&<div className="ppt-nav"><button className="icon-btn" disabled={livePdf.page<=1||projectionBusy} onClick={()=>void navigatePdf(1,true)}>«</button><button className="icon-btn" disabled={livePdf.page<=1||projectionBusy} onClick={()=>void navigatePdf(livePdf.page-1,true)}>‹</button><form className="ppt-jump" key={livePdf.page} onSubmit={e=>{e.preventDefault();const n=Number(new FormData(e.currentTarget).get("page"));if(Number.isInteger(n))void navigatePdf(n,true);}}><input type="number" name="page" aria-label="Trang PDF" min={1} max={livePdf.count} defaultValue={livePdf.page}/><span>/ {livePdf.count}</span></form><button className="icon-btn" disabled={livePdf.page>=livePdf.count||projectionBusy} onClick={()=>void navigatePdf(livePdf.page+1,true)}>›</button><button className="icon-btn" disabled={livePdf.page>=livePdf.count||projectionBusy} onClick={()=>void navigatePdf(livePdf.count,true)}>»</button></div>}
+          {livePptId ? <PptControls key={livePptId} id={livePptId} ppt={livePpt}/> : !projection.active && chosenMedia?.type === 'ppt' && <PptControls key={chosenMedia.id} id={chosenMedia.sourceId??chosenMedia.id} ppt={ppt}/>}
           </section>
           <div className="playback-stack">
             <Transport label="Video" name={liveVideo ? media.find(m => m.id === projection.cueId)?.name : chosenMedia?.name}
@@ -441,7 +562,7 @@ function App() {
               onPlay={() => void controlVideo(transportVideo.paused ? 'play' : 'pause')}
               onStop={() => void (async () => { await controlVideo('pause'); await controlVideo('seek', 0); })()}
               onSeek={value => void controlVideo('seek', value)} onVolume={setVideoVolume}/>
-            <div ref={setAudioHost}/>
+            <Soundboard notify={setNotice} sounds={sounds} setSounds={setSounds} controls={soundControls} masterMuted={masterMuted} setMasterMuted={setMasterMuted} sinkId={sinkId} setSinkId={setSinkId} videoVolume={videoVolume} setVideoVolume={setVideoVolume}/>
           </div>
         </section>
       </div>
