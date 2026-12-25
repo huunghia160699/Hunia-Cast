@@ -274,7 +274,7 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   assert.match(capture,/pub async fn window_capture_frame/);
   assert.match(capture,/Arc::clone\(&f.jpeg\)/);
   assert.match(capture,/self.rgb.clear\(\)/);
-  assert.match(capture,/self.slow_frames >= 8/);
+  assert.match(capture,/self.slow_frames >= threshold/);
   assert.match(capture,/self.fast_frames >= 120/);
   assert.match(feed,/performance.now\(\) - began/);
   assert.match(feed,/previewThrottled.current \? 100 : 42/);
@@ -282,4 +282,14 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   assert.match(cargo,/\[profile.dev.package.hunia-cast\]\s+opt-level = 2/);
   assert.match(cargo,/\[profile.dev.package.jpeg-encoder\]\s+opt-level = 3/);
   assert.match(cargo,/features = \["simd"\]/);
+});
+
+ test('window capture preserves 1080p detail before reducing dimensions', () => {
+  const capture = readFileSync(new URL('../src-tauri/src/capture.rs', import.meta.url),'utf8');
+  assert.match(capture,/\(2560,1440,90\),\(1920,1080,90\),\(1920,1080,88\),\(1600,900,88\)/);
+  assert.match(capture,/level:1,slow_frames:0,fast_frames:0/);
+  assert.match(capture,/if self.level == 2 \{ \(45,45\) \} else \{ \(34,30\) \}/);
+  assert.match(capture,/self.level != 1 \|\| width > 1920 \|\| height > 1080/);
+  assert.doesNotMatch(capture,/1280,720/);
+  assert.match(capture,/Encoder::new\(&mut jpeg, jpeg_quality\)/);
 });

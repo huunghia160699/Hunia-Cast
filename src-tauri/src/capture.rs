@@ -14,6 +14,42 @@ struct Session {
 #[derive(Default)]
 struct Latest { sequence: u32, jpeg: Arc<Vec<u8>>, error: Option<String>, closed: bool }
 
+// Preserve pixel detail first: adjust compression before reducing resolution.
+// Higher-resolution source windows may upgrade to 1440p only with sustained headroom.
+#[cfg(any(windows,test))]
+const PROFILES: [(usize,usize,u8); 4] = [(2560,1440,90),(1920,1080,90),(1920,1080,88),(1600,900,88)];
+#[cfg(any(windows,test))]
+struct CaptureQuality { level: usize, slow_frames: u16, fast_frames: u16 }
+#[cfg(any(windows,test))]
+impl Default for CaptureQuality {
+    fn default() -> Self { Self { level:1,slow_frames:0,fast_frames:0 } }
+}
+#[cfg(any(windows,test))]
+impl CaptureQuality {
+    fn profile(&self) -> (usize,usize,u8) { PROFILES[self.level] }
+    fn observe(&mut self, elapsed: Duration, width: usize, height: usize) {
+        // Degrade compression or 1440p first. A 1080p frame only drops to
+        // 900p after truly sustained overload, not a short encoding spike.
+        let (budget,threshold) = if self.level == 2 { (45,45) } else { (34,30) };
+        if elapsed > Duration::from_millis(budget) {
+            self.slow_frames = self.slow_frames.saturating_add(1);
+            self.fast_frames = 0;
+            if self.slow_frames >= threshold && self.level + 1 < PROFILES.len() {
+                self.level += 1;
+                self.slow_frames = 0;
+            }
+        } else if elapsed < Duration::from_millis(18) {
+            self.fast_frames = self.fast_frames.saturating_add(1);
+            self.slow_frames = 0;
+            if self.fast_frames >= 120 && self.level > 0 {
+                // Never increase the pixel cap if the source already fits at 1080p.
+                if self.level != 1 || width > 1920 || height > 1080 { self.level -= 1; }
+                self.fast_frames = 0;
+            }
+        } else { self.slow_frames = 0; self.fast_frames = 0; }
+    }
+}
+
 fn session(app: &AppHandle, token: &str) -> Result<Arc<Session>, String> {
     if !crate::video::valid_id(token) { return Err("Invalid capture token".into()); }
     app.state::<CaptureStore>().0.lock().map_err(|_| "Capture store unavailable")?
@@ -107,10 +143,9 @@ mod platform {
         Ok(())
     }
     const FRAME_INTERVAL: Duration = Duration::from_millis(32);
-    const BOUNDS: [(usize,usize); 3] = [(1920,1080),(1600,900),(1280,720)];
     struct Handler {
         session: Arc<Session>, last_frame: Instant,
-        rgb: Vec<u8>, level: usize, slow_frames: u16, fast_frames: u16,
+        rgb: Vec<u8>, quality: CaptureQuality,
     }
     type CaptureError = Box<dyn std::error::Error + Send + Sync>;
     impl GraphicsCaptureApiHandler for Handler {
@@ -118,14 +153,14 @@ mod platform {
         type Error = CaptureError;
         fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
             Ok(Self { session: ctx.flags, last_frame: Instant::now() - Duration::from_secs(1),
-                rgb:Vec::new(),level:0,slow_frames:0,fast_frames:0 })
+                rgb:Vec::new(),quality:CaptureQuality::default() })
         }
         fn on_frame_arrived(&mut self, frame: &mut Frame<'_>, control: InternalCaptureControl) -> Result<(), Self::Error> {
             if !same_window(self.session.hwnd, self.session.pid) { control.stop(); return Ok(()); }
             if visible(self.session.hwnd, self.session.pid).is_err() || self.last_frame.elapsed() < FRAME_INTERVAL { return Ok(()); }
             self.last_frame = Instant::now();
-            // Only sample the selected WGC surface. Keep at most a 1920x1080-equivalent frame,
-            // including portrait and ultrawide windows; drop frames rather than queue them.
+            // Only sample the selected WGC surface. Preserve source detail up to 1440p,
+            // never upscale smaller windows; drop frames rather than queue them.
             let mut buffer = frame.buffer()?;
             let width = buffer.width() as usize;
             let height = buffer.height() as usize;
@@ -133,7 +168,7 @@ mod platform {
             let pitch = buffer.row_pitch() as usize;
             let raw = buffer.as_raw_buffer();
             if pitch < width * 4 || raw.len() < pitch.saturating_mul(height - 1) + width * 4 { return Ok(()); }
-            let (max_w,max_h) = BOUNDS[self.level];
+            let (max_w,max_h,jpeg_quality) = self.quality.profile();
             let scale = (max_w as f64 / width as f64).min(max_h as f64 / height as f64).min(1.0);
             let w = ((width as f64 * scale).round() as usize).max(1);
             let h = ((height as f64 * scale).round() as usize).max(1);
@@ -158,23 +193,8 @@ mod platform {
                 }
             }
             let mut jpeg = Vec::new();
-            Encoder::new(&mut jpeg, 82).encode(&self.rgb, w as u16, h as u16, ColorType::Rgb)?;
-            // Lower resolution only after sustained overload; restore it slowly.
-            // This avoids oscillating canvas dimensions on transient CPU spikes.
-            let elapsed = self.last_frame.elapsed();
-            if elapsed > Duration::from_millis(28) {
-                self.slow_frames = self.slow_frames.saturating_add(1);
-                self.fast_frames = 0;
-                if self.slow_frames >= 8 && self.level + 1 < BOUNDS.len() {
-                    self.level += 1; self.slow_frames = 0;
-                }
-            } else if elapsed < Duration::from_millis(16) {
-                self.fast_frames = self.fast_frames.saturating_add(1);
-                self.slow_frames = 0;
-                if self.fast_frames >= 120 && self.level > 0 {
-                    self.level -= 1; self.fast_frames = 0;
-                }
-            } else { self.slow_frames = 0; self.fast_frames = 0; }
+            Encoder::new(&mut jpeg, jpeg_quality).encode(&self.rgb, w as u16, h as u16, ColorType::Rgb)?;
+            self.quality.observe(self.last_frame.elapsed(),width,height);
             if let Ok(mut latest) = self.session.frame.lock() {
                 latest.sequence = latest.sequence.wrapping_add(1).max(1);
                 latest.jpeg = Arc::new(jpeg);
@@ -215,5 +235,37 @@ mod platform {
             if let Ok(mut f) = session.frame.lock() { f.closed = true; f.jpeg = Arc::default(); }
         });
         Ok(())
+    }
+}
+
+
+#[cfg(test)]
+mod quality_tests {
+    use super::*;
+    #[test]
+    fn starts_at_sharp_full_hd_and_ignores_transient_load() {
+        let mut q = CaptureQuality::default();
+        assert_eq!(q.profile(),(1920,1080,90));
+        for _ in 0..10 { q.observe(Duration::from_millis(50),1920,1080); }
+        q.observe(Duration::from_millis(20),1920,1080);
+        assert_eq!(q.profile(),(1920,1080,90));
+    }
+    #[test]
+    fn degrades_compression_first_and_preserves_1080_under_moderate_load() {
+        let mut q = CaptureQuality::default();
+        for _ in 0..30 { q.observe(Duration::from_millis(40),1920,1080); }
+        assert_eq!(q.profile(),(1920,1080,88));
+        for _ in 0..150 { q.observe(Duration::from_millis(40),1920,1080); }
+        assert_eq!(q.profile(),(1920,1080,88));
+        for _ in 0..45 { q.observe(Duration::from_millis(50),1920,1080); }
+        assert_eq!(q.profile(),(1600,900,88));
+    }
+    #[test]
+    fn upgrades_only_after_headroom_with_larger_source() {
+        let mut q = CaptureQuality::default();
+        for _ in 0..120 { q.observe(Duration::from_millis(12),1920,1080); }
+        assert_eq!(q.profile(),(1920,1080,90));
+        for _ in 0..120 { q.observe(Duration::from_millis(12),2560,1440); }
+        assert_eq!(q.profile(),(2560,1440,90));
     }
 }
