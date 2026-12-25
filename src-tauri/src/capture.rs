@@ -12,7 +12,7 @@ struct Session {
     frame: Mutex<Latest>,
 }
 #[derive(Default)]
-struct Latest { sequence: u32, jpeg: Vec<u8>, error: Option<String>, closed: bool }
+struct Latest { sequence: u32, jpeg: Arc<Vec<u8>>, error: Option<String>, closed: bool }
 
 fn session(app: &AppHandle, token: &str) -> Result<Arc<Session>, String> {
     if !crate::video::valid_id(token) { return Err("Invalid capture token".into()); }
@@ -55,18 +55,23 @@ pub async fn window_capture_start(app: AppHandle, window: WebviewWindow, token: 
 // A binary IPC response: little-endian u32 sequence followed by JPEG bytes.
 // An empty response means there is no newer frame. No base64 or persistent files.
 #[tauri::command]
-pub fn window_capture_frame(app: AppHandle, window: WebviewWindow, token: String, after: u32) -> Result<tauri::ipc::Response, String> {
+pub async fn window_capture_frame(app: AppHandle, window: WebviewWindow, token: String, after: u32) -> Result<tauri::ipc::Response, String> {
     if !matches!(window.label(), "main" | "projection") { return Err("Invalid capture reader".into()); }
     let s = session(&app, &token)?;
     *s.last_read.lock().map_err(|_| "Capture state unavailable")? = Instant::now();
     platform::visible(s.hwnd, s.pid)?;
-    let f = s.frame.lock().map_err(|_| "Capture frame unavailable")?;
-    if let Some(error) = &f.error { return Err(error.clone()); }
-    if f.closed { return Err("Cửa sổ đã đóng. Chọn lại nguồn.".into()); }
-    if f.jpeg.is_empty() || f.sequence == after { return Ok(tauri::ipc::Response::new(Vec::<u8>::new())); }
-    let mut bytes = Vec::with_capacity(4 + f.jpeg.len());
-    bytes.extend_from_slice(&f.sequence.to_le_bytes());
-    bytes.extend_from_slice(&f.jpeg);
+    // Clone the Arc, not the frame bytes, under the lock. Readers must never
+    // hold up the WGC producer while copying data into their IPC response.
+    let (sequence,jpeg) = {
+        let f = s.frame.lock().map_err(|_| "Capture frame unavailable")?;
+        if let Some(error) = &f.error { return Err(error.clone()); }
+        if f.closed { return Err("Cửa sổ đã đóng. Chọn lại nguồn.".into()); }
+        if f.jpeg.is_empty() || f.sequence == after { return Ok(tauri::ipc::Response::new(Vec::<u8>::new())); }
+        (f.sequence,Arc::clone(&f.jpeg))
+    };
+    let mut bytes = Vec::with_capacity(4 + jpeg.len());
+    bytes.extend_from_slice(&sequence.to_le_bytes());
+    bytes.extend_from_slice(&jpeg);
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -101,17 +106,23 @@ mod platform {
         }
         Ok(())
     }
-    struct Handler { session: Arc<Session>, last_frame: Instant }
+    const FRAME_INTERVAL: Duration = Duration::from_millis(32);
+    const BOUNDS: [(usize,usize); 3] = [(1920,1080),(1600,900),(1280,720)];
+    struct Handler {
+        session: Arc<Session>, last_frame: Instant,
+        rgb: Vec<u8>, level: usize, slow_frames: u16, fast_frames: u16,
+    }
     type CaptureError = Box<dyn std::error::Error + Send + Sync>;
     impl GraphicsCaptureApiHandler for Handler {
         type Flags = Arc<Session>;
         type Error = CaptureError;
         fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
-            Ok(Self { session: ctx.flags, last_frame: Instant::now() - Duration::from_secs(1) })
+            Ok(Self { session: ctx.flags, last_frame: Instant::now() - Duration::from_secs(1),
+                rgb:Vec::new(),level:0,slow_frames:0,fast_frames:0 })
         }
         fn on_frame_arrived(&mut self, frame: &mut Frame<'_>, control: InternalCaptureControl) -> Result<(), Self::Error> {
             if !same_window(self.session.hwnd, self.session.pid) { control.stop(); return Ok(()); }
-            if visible(self.session.hwnd, self.session.pid).is_err() || self.last_frame.elapsed() < Duration::from_millis(66) { return Ok(()); }
+            if visible(self.session.hwnd, self.session.pid).is_err() || self.last_frame.elapsed() < FRAME_INTERVAL { return Ok(()); }
             self.last_frame = Instant::now();
             // Only sample the selected WGC surface. Keep at most a 1920x1080-equivalent frame,
             // including portrait and ultrawide windows; drop frames rather than queue them.
@@ -122,28 +133,57 @@ mod platform {
             let pitch = buffer.row_pitch() as usize;
             let raw = buffer.as_raw_buffer();
             if pitch < width * 4 || raw.len() < pitch.saturating_mul(height - 1) + width * 4 { return Ok(()); }
-            let scale = (1920.0 / width as f64).min(1080.0 / height as f64).min(1.0);
+            let (max_w,max_h) = BOUNDS[self.level];
+            let scale = (max_w as f64 / width as f64).min(max_h as f64 / height as f64).min(1.0);
             let w = ((width as f64 * scale).round() as usize).max(1);
             let h = ((height as f64 * scale).round() as usize).max(1);
-            let mut rgb = Vec::with_capacity(w * h * 3);
-            for y in 0..h {
-                let row = (y * height / h) * pitch;
-                for x in 0..w {
-                    let i = row + (x * width / w) * 4;
-                    rgb.extend_from_slice(&[raw[i+2], raw[i+1], raw[i]]);
+            // Reuse one buffer. Full-size frames take the cheap contiguous-row
+            // path; only oversized or slow frames need resampling.
+            self.rgb.clear();
+            self.rgb.reserve(w * h * 3);
+            if w == width && h == height {
+                for y in 0..height {
+                    let row = &raw[y*pitch..y*pitch+width*4];
+                    for pixel in row.chunks_exact(4) {
+                        self.rgb.extend_from_slice(&[pixel[2],pixel[1],pixel[0]]);
+                    }
+                }
+            } else {
+                for y in 0..h {
+                    let row = &raw[(y*height/h)*pitch..(y*height/h)*pitch+width*4];
+                    for x in 0..w {
+                        let i = (x*width/w)*4;
+                        self.rgb.extend_from_slice(&[row[i+2],row[i+1],row[i]]);
+                    }
                 }
             }
             let mut jpeg = Vec::new();
-            Encoder::new(&mut jpeg, 85).encode(&rgb, w as u16, h as u16, ColorType::Rgb)?;
+            Encoder::new(&mut jpeg, 82).encode(&self.rgb, w as u16, h as u16, ColorType::Rgb)?;
+            // Lower resolution only after sustained overload; restore it slowly.
+            // This avoids oscillating canvas dimensions on transient CPU spikes.
+            let elapsed = self.last_frame.elapsed();
+            if elapsed > Duration::from_millis(28) {
+                self.slow_frames = self.slow_frames.saturating_add(1);
+                self.fast_frames = 0;
+                if self.slow_frames >= 8 && self.level + 1 < BOUNDS.len() {
+                    self.level += 1; self.slow_frames = 0;
+                }
+            } else if elapsed < Duration::from_millis(16) {
+                self.fast_frames = self.fast_frames.saturating_add(1);
+                self.slow_frames = 0;
+                if self.fast_frames >= 120 && self.level > 0 {
+                    self.level -= 1; self.fast_frames = 0;
+                }
+            } else { self.slow_frames = 0; self.fast_frames = 0; }
             if let Ok(mut latest) = self.session.frame.lock() {
                 latest.sequence = latest.sequence.wrapping_add(1).max(1);
-                latest.jpeg = jpeg;
+                latest.jpeg = Arc::new(jpeg);
                 latest.error = None;
             }
             Ok(())
         }
         fn on_closed(&mut self) -> Result<(), Self::Error> {
-            if let Ok(mut f) = self.session.frame.lock() { f.closed = true; f.jpeg.clear(); }
+            if let Ok(mut f) = self.session.frame.lock() { f.closed = true; f.jpeg = Arc::default(); }
             Ok(())
         }
     }
@@ -168,11 +208,11 @@ mod platform {
                 if capture.is_finished() || !same_window(session.hwnd, session.pid) ||
                     session.last_read.lock().map_or(true, |t| t.elapsed() > Duration::from_secs(5)) { break; }
                 if visible(session.hwnd, session.pid).is_err() {
-                    if let Ok(mut f) = session.frame.lock() { f.jpeg.clear(); }
+                    if let Ok(mut f) = session.frame.lock() { f.jpeg = Arc::default(); }
                 }
             }
             let _ = capture.stop();
-            if let Ok(mut f) = session.frame.lock() { f.closed = true; f.jpeg.clear(); }
+            if let Ok(mut f) = session.frame.lock() { f.closed = true; f.jpeg = Arc::default(); }
         });
         Ok(())
     }

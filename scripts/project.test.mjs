@@ -264,3 +264,22 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   assert.match(projection,/fn ppt_native_default\(\) -> bool \{ true \}/);
   assert.match(backend,/if let Ok\(url\) = &backup/);
 });
+
+ test('window capture prioritizes live output and optimizes the dev real-time path', () => {
+  const capture = readFileSync(new URL('../src-tauri/src/capture.rs', import.meta.url),'utf8');
+  const feed = readFileSync(new URL('../src/window-feed.tsx', import.meta.url),'utf8');
+  const main = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
+  const cargo = readFileSync(new URL('../src-tauri/Cargo.toml', import.meta.url),'utf8');
+  assert.match(capture,/FRAME_INTERVAL: Duration = Duration::from_millis\(32\)/);
+  assert.match(capture,/pub async fn window_capture_frame/);
+  assert.match(capture,/Arc::clone\(&f.jpeg\)/);
+  assert.match(capture,/self.rgb.clear\(\)/);
+  assert.match(capture,/self.slow_frames >= 8/);
+  assert.match(capture,/self.fast_frames >= 120/);
+  assert.match(feed,/performance.now\(\) - began/);
+  assert.match(feed,/previewThrottled.current \? 100 : 42/);
+  assert.match(main,/slowPreview=\{projection.ready && projection.kind === 'window'\}/);
+  assert.match(cargo,/\[profile.dev.package.hunia-cast\]\s+opt-level = 2/);
+  assert.match(cargo,/\[profile.dev.package.jpeg-encoder\]\s+opt-level = 3/);
+  assert.match(cargo,/features = \["simd"\]/);
+});

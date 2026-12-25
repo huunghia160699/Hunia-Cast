@@ -2,56 +2,68 @@ import { useEffect, useRef, useState } from 'react';
 import { native } from './native';
 
 /** Drop obsolete frames, reuse a single canvas and never capture the desktop. */
-export function WindowFeed({ token, fit, preview = false, onReady, onFailure, onUnavailable }: {
-  token: string; fit: 'contain' | 'cover'; preview?: boolean;
+export function WindowFeed({ token, fit, preview = false, slowPreview = false, onReady, onFailure, onUnavailable }: {
+  token: string; fit: 'contain' | 'cover'; preview?: boolean; slowPreview?: boolean;
   onReady?: () => void; onFailure?: () => void; onUnavailable?: () => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const previewThrottled = useRef(slowPreview);
+  previewThrottled.current = slowPreview;
   const callbacks = useRef({ onReady, onFailure, onUnavailable });
   callbacks.current = { onReady, onFailure, onUnavailable };
   const [message, setMessage] = useState('Đang nhận hình cửa sổ…');
   useEffect(() => {
-    let stopped = false, after = 0, first = false, displaying = false;
+    let stopped = false, after = 0, first = false, displaying = false, timedOut = false;
     let timer = 0;
     const start = performance.now();
+    const context = canvas.current?.getContext('2d', { alpha: false, desynchronized: true });
     const clear = () => {
       const c = canvas.current;
-      if (c) c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+      if (c) context?.clearRect(0, 0, c.width, c.height);
       after = 0;
     };
     const poll = async () => {
       if (stopped) return;
+      const began = performance.now();
+      let received = false, failed = false;
       try {
         const data = await native.captureFrame(token, after);
         if (stopped) return;
         if (data.byteLength > 4) {
           const seq = new DataView(data).getUint32(0, true);
-          const bitmap = await createImageBitmap(new Blob([data.slice(4)], { type: 'image/jpeg' }));
+          const bitmap = await createImageBitmap(new Blob([new Uint8Array(data, 4)], { type: 'image/jpeg' }));
           try {
             const c = canvas.current;
             if (stopped || !c) return;
             if (c.width !== bitmap.width) c.width = bitmap.width;
             if (c.height !== bitmap.height) c.height = bitmap.height;
-            c.getContext('2d', { alpha: false })?.drawImage(bitmap, 0, 0);
+            context?.drawImage(bitmap, 0, 0);
             after = seq;
-            setMessage('');
+            received = true;
             first = true;
-            if (!displaying) { displaying = true; callbacks.current.onReady?.(); }
+            if (!displaying) { displaying = true; setMessage(''); callbacks.current.onReady?.(); }
           } finally { bitmap.close(); }
         }
       } catch (error) {
         if (stopped) return;
+        failed = true;
         clear();
         if (displaying) { displaying = false; callbacks.current.onUnavailable?.(); }
         setMessage(String(error));
       }
       if (stopped) return;
-      if (!first && performance.now() - start > 8000) {
+      if (!first && !timedOut && performance.now() - start > 8000) {
+        timedOut = true;
         callbacks.current.onFailure?.();
         setMessage('Chưa nhận được hình. Hãy mở cửa sổ và chọn lại.');
         if (!preview) return;
       }
-      timer = window.setTimeout(poll, 70);
+      // Schedule against the whole cycle, not an extra fixed delay after decoding.
+      // Output has priority; preview reads fewer frames while the projector is live.
+      const period = preview ? (previewThrottled.current ? 100 : 42) : 33;
+      const cadence = received || preview ? period : 16;
+      const delay = failed ? 200 : Math.max(4, cadence - (performance.now() - began));
+      timer = window.setTimeout(poll, delay);
     };
     void poll();
     return () => { stopped = true; window.clearTimeout(timer); };
