@@ -346,3 +346,8 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
  .projection-toolbar {flex-wrap:wrap;}
  .media-transport {grid-template-columns:42px 22px 20px 43px minmax(16px,1fr) 19px 13px minmax(42px,90px) 24px;gap:2px;}
 }
+
+/* Quick audio header has no duplicated mixer or transport buttons. */
+.playback-stack .soundboard .soundboard-title {min-height:24px;}
+.sound-add-tag {display:inline-flex;align-items:center;justify-content:center;gap:4px;height:26px;padding:0 8px;border:1px dashed #626262;border-radius:4px;background:transparent;color:var(--muted);font:inherit;white-space:nowrap;cursor:pointer;}
+.sound-add-tag:hover {color:var(--accent);border-color:var(--accent);background:#263540;}

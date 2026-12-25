@@ -1,6 +1,6 @@
 import {useEffect,useImperativeHandle,useRef,useState,type Ref} from 'react';
 import {Transport} from './transport';
-import {Plus,Play,Pause,Ellipsis,AudioLines,Upload,Trash2,Pencil,Volume2,VolumeX,SlidersHorizontal} from 'lucide-react';
+import {Plus,Play,Pause,Ellipsis,AudioLines,Upload,Trash2,Pencil,SlidersHorizontal} from 'lucide-react';
 import {desktop,native} from './native';
 import {routeMedia,fadeFactor} from './audio-routing';
 import {SessionMixer} from './audio-mixer';
@@ -53,7 +53,7 @@ export function Soundboard({notify,sounds,setSounds,controls,masterMuted,setMast
  const current=sounds.find(s=>s.id===active);const status=current?playing[current.id]??idle:idle;
  return <section className="panel soundboard">
   <Transport label="Âm thanh" name={current?.name} enabled={!!current?.url} playing={status.playing} time={status.time} duration={status.duration} volume={current?.volume??75} onPlay={()=>{if(current)void play(current);}} onStop={()=>{if(current)stop(current.id,true);}} onSeek={v=>{if(current){const a=players.current.get(current.id);if(a)a.currentTime=v;}}} onVolume={v=>{if(current)patch(current.id,{volume:v});}} loop={current?.loop??false} onLoop={()=>{if(current)patch(current.id,{loop:!current.loop});}}/>
-  <div className="panel-head"><div className="panel-title"><AudioLines size={15}/><h2>Âm thanh nhanh</h2></div><div className="source-tools"><button className="icon-btn" title="Tắt tiếng tổng" aria-pressed={masterMuted} onClick={()=>setMasterMuted(!masterMuted)}>{masterMuted?<VolumeX size={16}/>:<Volume2 size={16}/>}</button><button className="subtle" onClick={()=>setMixing(true)}><SlidersHorizontal size={14}/> Mixer</button><button className="subtle" title="Dừng tất cả (F8)" onClick={stopAll}>Dừng tất cả</button><button className="subtle" onClick={()=>void choose(null)}><Plus size={14}/> Thêm</button></div></div>
+  <div className="panel-head soundboard-title"><div className="panel-title"><AudioLines size={15}/><h2>Âm thanh nhanh</h2></div></div>
   <input ref={input} type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.wma,.opus" hidden onChange={e=>{const f=e.target.files?.[0];if(f)chooseLocal(f);e.target.value='';}}/>
   <div className="sound-grid">{sounds.map((s,i)=><div key={s.id} className={'sound-pad'+(s.url?' loaded':' empty')+(active===s.id?' current':'')+(playing[s.id]?.playing?' playing':'')}>
     {s.url&&<audio key={s.url} src={s.url} preload="metadata" ref={a=>{if(a){players.current.set(s.id,a);apply(s.id);}else players.current.delete(s.id);}} onPlay={e=>report(s.id,e.currentTarget)} onPause={e=>report(s.id,e.currentTarget)} onEnded={e=>report(s.id,e.currentTarget)} onTimeUpdate={e=>report(s.id,e.currentTarget)} onLoadedMetadata={e=>report(s.id,e.currentTarget)} onError={()=>notify('Không đọc được '+s.name)}/>}
@@ -61,7 +61,7 @@ export function Soundboard({notify,sounds,setSounds,controls,masterMuted,setMast
     <button className="pad-menu icon-btn" aria-label={'Tùy chỉnh '+s.name} onClick={()=>setMenu(menu===s.id?null:s.id)}><Ellipsis size={15}/></button>
     {menu===s.id&&<><button className="dismiss-menu" aria-label="Đóng tùy chỉnh" onClick={()=>setMenu(null)}/><div className="pad-popover"><button onClick={()=>void choose(s.id)}><Upload size={14}/> Chọn tệp</button><button onClick={()=>{setRenaming(s.id);setLabel(s.name);setMenu(null);}}><Pencil size={14}/> Đổi tên</button><button onClick={()=>{setActive(s.id);setMenu(null);setMixing(true);}}><SlidersHorizontal size={14}/> Mixer</button><button onClick={()=>remove(s.id)}><Trash2 size={14}/> Xóa / bỏ tệp</button></div></>}
     {renaming===s.id&&<form className="rename-form" onSubmit={e=>{e.preventDefault();if(label.trim())patch(s.id,{name:label.trim()});setRenaming(null);}}><input autoFocus value={label} onChange={e=>setLabel(e.target.value)}/><button>Lưu</button><button type="button" onClick={()=>setRenaming(null)}>Hủy</button></form>}
-  </div>)}</div>
+  </div>)}<button className="sound-add-tag" title="Thêm âm thanh" aria-label="Thêm âm thanh" onClick={()=>void choose(null)}><Plus size={14}/> Thêm</button></div>
   {mixing&&<div className="modal-backdrop" onClick={()=>setMixing(false)}><section className="settings-dialog mixer-dialog" role="dialog" aria-modal="true" aria-label="Mixer" onClick={e=>e.stopPropagation()}>
     <div className="panel-head"><h2>Mixer âm thanh</h2><button className="subtle" onClick={()=>setMixing(false)}>Đóng</button></div>
     <label className="setting-row"><span>Thiết bị phát Hunia Cast</span><select value={sinkId} onChange={e=>setSinkId(e.target.value)}><option value="">Mặc định hệ thống</option>{devices.filter(d=>d.deviceId&&d.deviceId!=='default').map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label||'Thiết bị '+(i+1)}</option>)}</select></label>

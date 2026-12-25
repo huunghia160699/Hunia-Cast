@@ -44,3 +44,11 @@ test('compact mixer is nested in playback below the monitor, not a third workspa
  assert.match(css,/\.playback-stack \{display:grid;grid-template-columns:minmax\(0,1fr\) 180px/);
  assert.doesNotMatch(css,/\.workspace\s*\{[^}]*grid-template-columns:[^;}]*minmax\(0,1fr\) 180px/);
 });
+
+test('quick audio header is button-free and new sounds can still be added as tags',()=>{
+ const board=read('src/soundboard.tsx');
+ const header=board.slice(board.indexOf('<div className="panel-head soundboard-title">'),board.indexOf('<input ref={input}'));
+ assert.doesNotMatch(header,/<button/);
+ assert.match(board,/className="sound-add-tag"[^\n]*choose\(null\)/);
+ assert.match(board,/useImperativeHandle\(controls,\(\)=>\(\{stopAll/);
+});
