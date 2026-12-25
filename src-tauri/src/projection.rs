@@ -18,10 +18,13 @@ pub struct Frame {
     ppt_image: Option<String>,
     #[serde(default = "ppt_native_default")]
     ppt_native: bool,
+    #[serde(default)]
+    cue_id: Option<String>,
 }
 fn ppt_native_default() -> bool { true }
 impl Frame {
     fn validate(&self) -> Result<(), String> {
+        if self.cue_id.as_ref().is_some_and(|id| !crate::video::valid_id(id)) { return Err("Invalid cue ID".into()); }
         if self.volume.is_some_and(|v| !v.is_finite() || !(0.0..=1.0).contains(&v)) { return Err("Invalid video volume".into()); }
         if !matches!(self.fit.as_str(), "contain" | "cover") { return Err("Invalid fit mode".into()); }
         match self.kind.as_str() {
@@ -45,7 +48,7 @@ impl Frame {
 pub struct OutputFrame { revision: u64, frame: Frame }
 #[derive(Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub struct Status { active: bool, ready: bool, display_id: Option<String>, kind: Option<String>, error: Option<String>, video: Option<VideoPlayback>, video_url: Option<String> }
+pub struct Status { active: bool, ready: bool, display_id: Option<String>, kind: Option<String>, error: Option<String>, video: Option<VideoPlayback>, video_url: Option<String>, presented_revision: Option<u64>, cue_id: Option<String>, ppt_id: Option<String> }
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct VideoPlayback { revision: u64, time: f64, duration: f64, paused: bool, volume: f64, ended: bool, error: Option<String> }
@@ -122,7 +125,10 @@ pub fn ppt_static_frame(app: &AppHandle, revision: u64, url: &str, notice: Optio
         f.frame.ppt_image = Some(url.into());
         if notice.is_some() { p.error = notice; }
     }
-    app.emit_to(LABEL,"ppt-static-frame",serde_json::json!({"revision":revision,"url":url})).map_err(|e| e.to_string())
+    let payload=serde_json::json!({"revision":revision,"url":url});
+    let result=app.emit_to(LABEL,"ppt-static-frame",&payload).map_err(|e| e.to_string());
+    let _=app.emit_to("main","ppt-static-frame",&payload);
+    result
 }
 fn fail_output(app: &AppHandle, revision: u64, message: String) {
     let next = {
@@ -242,6 +248,14 @@ pub fn projection_frame(app: AppHandle, window: WebviewWindow) -> Result<Option<
     Ok(p.frame.clone().map(|frame| OutputFrame { revision: p.revision, frame }).or_else(|| p.presented.clone()))
 }
 
+// Controller reads the acknowledged frame, never a pending source.
+#[tauri::command]
+pub fn projection_live_frame(app: AppHandle, window: WebviewWindow) -> Result<Option<OutputFrame>, String> {
+    require(&window, "main")?;
+    let state=lock(&app); let p=state.lock().map_err(|_| "Projection state unavailable")?;
+    Ok(if p.ready { p.presented.clone() } else { None })
+}
+
 #[tauri::command]
 pub async fn projection_ready(app: AppHandle, window: WebviewWindow, revision: u64) -> Result<(), String> {
     require(&window, LABEL)?;
@@ -285,7 +299,7 @@ pub async fn projection_ready(app: AppHandle, window: WebviewWindow, revision: u
             let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
             if p.revision == revision {
                 p.error = Some(error);
-                if let Some(f) = p.presented.as_mut() { f.frame.kind = "black".into(); f.frame.data_url = None; }
+                if let Some(f) = p.presented.as_mut() { f.frame.kind = "black".into(); f.frame.data_url = None; f.frame.cue_id = None; f.frame.ppt_image = None; }
             }
         }
     }
@@ -308,12 +322,15 @@ pub fn projection_rejected(app: AppHandle, window: WebviewWindow, revision: u64)
 #[tauri::command]
 pub fn projection_status(app: AppHandle, window: WebviewWindow) -> Result<Status, String> {
     require(&window, "main")?;
-    let (revision, display, ready, kind, error, video, video_url) = {
+    let (revision, display, ready, kind, error, video, video_url, presented_revision, cue_id, ppt_id) = {
         let state = lock(&app); let mut p = state.lock().map_err(|_| "Projection state unavailable")?;
         let kind = p.presented.as_ref().map(|f| f.frame.kind.clone())
             .or_else(|| p.frame.as_ref().map(|f| f.kind.clone()));
         let video_url = p.presented.as_ref().filter(|f| f.frame.kind == "video").and_then(|f| f.frame.data_url.clone());
-        (p.revision, p.display.clone(), p.ready, kind, p.error.take(), p.video.clone(), video_url)
+        let presented_revision=p.presented.as_ref().map(|f|f.revision);
+        let cue_id=p.presented.as_ref().and_then(|f|f.frame.cue_id.clone());
+        let ppt_id=p.presented.as_ref().filter(|f|f.frame.kind=="ppt").and_then(|f|f.frame.data_url.clone());
+        (p.revision, p.display.clone(), p.ready, kind, p.error.take(), p.video.clone(), video_url, presented_revision, cue_id, ppt_id)
     };
     let Some(id) = display else { return Ok(Status { error, ..Status::default() }); };
     let valid = app.get_webview_window(LABEL).is_some_and(|w| monitor_bounds(&app, &id).is_ok() && (!ready || output_on_target(&app, &w, &id).is_ok()));
@@ -327,11 +344,11 @@ pub fn projection_status(app: AppHandle, window: WebviewWindow) -> Result<Status
             if !crate::powerpoint::check_target(&app,pos,size) {
                 // The PPT poll recovers the current slide; never clear the audience
                 // surface or expose Office while that recovery is in progress.
-                return Ok(Status { active: true, ready, display_id: Some(id), kind, error, video, video_url });
+                return Ok(Status { active: true, ready, display_id: Some(id), kind, error, video, video_url, presented_revision, cue_id, ppt_id });
             }
         }
     }
-    Ok(Status { active: true, ready, display_id: Some(id), kind, error, video, video_url })
+    Ok(Status { active: true, ready, display_id: Some(id), kind, error, video, video_url, presented_revision, cue_id, ppt_id })
 }
 
 #[tauri::command]
@@ -395,13 +412,13 @@ mod tests {
 
     #[test]
     fn validates_local_images_video_tokens_and_test_frames() {
-        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None, slide: None, ppt_image: None, ppt_native: false };
+        let valid = Frame { kind: "image".into(), data_url: Some("data:image/png;base64,AAAA".into()), fit: "contain".into(), volume: None, slide: None, ppt_image: None, ppt_native: false, cue_id: None };
         assert!(valid.validate().is_ok());
         let remote = Frame { data_url: Some("https://example.com/a.png".into()), ..valid.clone() };
         assert!(remote.validate().is_err());
         let svg = Frame { data_url: Some("data:image/svg+xml;base64,AAAA".into()), ..valid.clone() };
         assert!(svg.validate().is_err());
-        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None, slide: None, ppt_image: None, ppt_native: false };
+        let test = Frame { kind: "test".into(), data_url: None, fit: "cover".into(), volume: None, slide: None, ppt_image: None, ppt_native: false, cue_id: None };
         assert!(test.validate().is_ok());
         assert!(Frame { kind:"video".into(), ..test.clone() }.validate().is_err());
         assert!(Frame { kind:"video".into(), data_url: Some("f467b0d2-5b97-4d06-a099-27221b17ee12".into()), ..test }.validate().is_ok());

@@ -171,6 +171,23 @@ pub async fn ppt_status(app: AppHandle, window: WebviewWindow) -> Result<PptStat
     }).await.map_err(|e| e.to_string())?
 }
 #[tauri::command]
+pub async fn ppt_capture_live(app: AppHandle, window: WebviewWindow, token: String, revision: u64) -> Result<(),String> {
+    require(&window)?;
+    #[cfg(windows)]
+    {
+        let (hwnd,pid) = {
+            let state=app.state::<PptStore>();
+            let store=state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
+            let a=store.active.as_ref().filter(|a|a.revision==revision && a.hwnd!=0).ok_or("Slide Show chưa sẵn sàng.")?;
+            if !platform::valid_target(a,a.pos,a.size) || !crate::projection::is_current(&app,revision) { return Err("Slide Show không còn hợp lệ.".into()); }
+            (a.hwnd,a.pid)
+        };
+        crate::capture::start_session(app,token,hwnd,pid,true).await
+    }
+    #[cfg(not(windows))]
+    { let _=(app,token,revision); Err("PowerPoint yêu cầu Windows.".into()) }
+}
+#[tauri::command]
 pub async fn ppt_navigate(app: AppHandle, window: WebviewWindow, id: String, action: String, index: Option<u32>) -> Result<PptStatus, String> {
     require(&window)?;
     if !matches!(action.as_str(),"next"|"previous"|"goto") || (action=="goto" && index.unwrap_or(0)==0) { return Err("Invalid slide action".into()); }

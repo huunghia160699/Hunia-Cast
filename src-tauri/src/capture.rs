@@ -71,6 +71,13 @@ pub fn validate(app: &AppHandle, token: &str) -> Result<(), String> {
 pub async fn window_capture_start(app: AppHandle, window: WebviewWindow, token: String, id: String, pid: u32) -> Result<(), String> {
     if window.label() != "main" || !crate::video::valid_id(&token) { return Err("Invalid capture request".into()); }
     let hwnd = usize::from_str_radix(&id, 16).map_err(|_| "Invalid window ID")?;
+    start_session(app,token,hwnd,pid,false).await
+}
+
+// The PPT backend supplies a verified, owned Slide Show HWND. No arbitrary
+// renderer-provided HWND can use this exemption from application inventory.
+pub async fn start_session(app: AppHandle, token: String, hwnd: usize, pid: u32, verified_ppt: bool) -> Result<(), String> {
+    if !crate::video::valid_id(&token) { return Err("Invalid capture token".into()); }
     let s = Arc::new(Session { hwnd, pid, last_read: Mutex::new(Instant::now()), frame: Mutex::new(Latest::default()) });
     {
         let store = app.state::<CaptureStore>();
@@ -81,7 +88,7 @@ pub async fn window_capture_start(app: AppHandle, window: WebviewWindow, token: 
         if registry.contains_key(&token) { return Err("Duplicate capture token".into()); }
         registry.insert(token.clone(), s.clone());
     }
-    let result = tauri::async_runtime::spawn_blocking(move || platform::start(s)).await.map_err(|e| e.to_string())?;
+    let result = tauri::async_runtime::spawn_blocking(move || platform::start(s,verified_ppt)).await.map_err(|e| e.to_string())?;
     if result.is_err() {
         if let Ok(mut registry) = app.state::<CaptureStore>().0.lock() { registry.remove(&token); }
     }
@@ -115,7 +122,7 @@ pub async fn window_capture_frame(app: AppHandle, window: WebviewWindow, token: 
 mod platform {
     use super::*;
     pub fn visible(_: usize, _: u32) -> Result<(), String> { Err("Chỉ hỗ trợ thu hình cửa sổ trên Windows.".into()) }
-    pub fn start(_: Arc<Session>) -> Result<(), String> { visible(0, 0) }
+    pub fn start(_: Arc<Session>, _: bool) -> Result<(), String> { visible(0, 0) }
 }
 
 #[cfg(windows)]
@@ -207,9 +214,9 @@ mod platform {
             Ok(())
         }
     }
-    pub fn start(session: Arc<Session>) -> Result<(), String> {
+    pub fn start(session: Arc<Session>, verified_ppt: bool) -> Result<(), String> {
         visible(session.hwnd, session.pid)?;
-        if !crate::inventory::is_listed_window(session.hwnd, session.pid) {
+        if !verified_ppt && !crate::inventory::is_listed_window(session.hwnd, session.pid) {
             return Err("Nguồn không phải cửa sổ ứng dụng hợp lệ.".into());
         }
         let target = Window::from_raw_hwnd(session.hwnd as _);

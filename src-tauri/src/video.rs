@@ -43,9 +43,13 @@ pub fn source_url(app: &AppHandle, id: &str) -> Result<String, String> {
 
 #[cfg(windows)]
 pub fn pick_path(owner: usize, powerpoint: bool) -> Result<Option<PathBuf>, String> {
+    let filter = if powerpoint { "PowerPoint (*.ppt;*.pptx;*.pps;*.ppsx)\0*.ppt;*.pptx;*.pps;*.ppsx\0\0" } else { "Video (*.mp4;*.webm;*.mov;*.mkv;*.m4v)\0*.mp4;*.webm;*.mov;*.mkv;*.m4v\0\0" };
+    Ok(pick_paths(owner,filter,false)?.into_iter().next())
+}
+#[cfg(windows)]
+fn pick_paths(owner:usize,filter_text:&str,multiple:bool)->Result<Vec<PathBuf>,String>{
     use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-    use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, CommDlgExtendedError, OPENFILENAMEW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OFN_NOCHANGEDIR, OFN_EXPLORER};
-    let filter_text = if powerpoint { "PowerPoint (*.ppt;*.pptx;*.pps;*.ppsx)\0*.ppt;*.pptx;*.pps;*.ppsx\0\0" } else { "Video (*.mp4;*.webm;*.mov;*.mkv;*.m4v)\0*.mp4;*.webm;*.mov;*.mkv;*.m4v\0\0" };
+    use windows_sys::Win32::UI::Controls::Dialogs::{GetOpenFileNameW, CommDlgExtendedError, OPENFILENAMEW, OFN_FILEMUSTEXIST, OFN_PATHMUSTEXIST, OFN_NOCHANGEDIR, OFN_EXPLORER, OFN_ALLOWMULTISELECT};
     let filter: Vec<u16> = filter_text.encode_utf16().collect();
     let mut buffer = vec![0u16; 32768];
     let mut dialog: OPENFILENAMEW = unsafe { std::mem::zeroed() };
@@ -56,12 +60,36 @@ pub fn pick_path(owner: usize, powerpoint: bool) -> Result<Option<PathBuf>, Stri
     dialog.lpstrFile = buffer.as_mut_ptr();
     dialog.nMaxFile = buffer.len() as u32;
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_EXPLORER;
+    if multiple { dialog.Flags |= OFN_ALLOWMULTISELECT; }
     if unsafe { GetOpenFileNameW(&mut dialog) } == 0 {
         let error = unsafe { CommDlgExtendedError() };
-        return if error == 0 { Ok(None) } else { Err(format!("Không mở được hộp chọn video ({error}).")) };
+        return if error == 0 { Ok(Vec::new()) } else { Err(format!("Không mở được hộp chọn tệp ({error}).")) };
     }
-    let end = buffer.iter().position(|x| *x == 0).unwrap_or(buffer.len());
-    Ok(Some(PathBuf::from(OsString::from_wide(&buffer[..end]))))
+    let parts:Vec<OsString> = buffer.split(|x|*x==0).take_while(|p|!p.is_empty()).map(OsString::from_wide).collect();
+    if parts.len() <= 1 { return Ok(parts.into_iter().map(PathBuf::from).collect()); }
+    let dir=PathBuf::from(parts[0].as_os_str());
+    Ok(parts.iter().skip(1).map(|name|dir.join(name.as_os_str())).collect())
+}
+
+#[derive(Serialize)]
+pub struct PickedMedia { sources:Vec<DroppedSource>, failed:usize }
+#[tauri::command]
+pub async fn media_pick(app:AppHandle,window:WebviewWindow,ids:Vec<String>)->Result<PickedMedia,String>{
+    if window.label()!="main" || ids.is_empty() || ids.len()>100 || !ids.iter().all(|id|valid_id(id)) { return Err("Invalid media picker request".into()); }
+    #[cfg(windows)]
+    {
+        let owner=window.hwnd().map_err(|e|e.to_string())?.0 as usize;
+        let paths=tauri::async_runtime::spawn_blocking(move||pick_paths(owner,"Tệp trình chiếu\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.mp4;*.webm;*.mov;*.mkv;*.m4v;*.ppt;*.pptx;*.pps;*.ppsx\0\0",true)).await.map_err(|e|e.to_string())??;
+        tauri::async_runtime::spawn_blocking(move||{
+            let mut result=PickedMedia{sources:Vec::new(),failed:paths.len().saturating_sub(ids.len())};
+            for (path,id) in paths.into_iter().zip(ids) {
+                match import_path(&app,id,path) { Ok(source)=>result.sources.push(source), Err(_)=>result.failed+=1 }
+            }
+            Ok::<PickedMedia,String>(result)
+        }).await.map_err(|e|e.to_string())?
+    }
+    #[cfg(not(windows))]
+    { let _=app; Err("Media picker requires Windows.".into()) }
 }
 
 #[tauri::command]
@@ -128,12 +156,15 @@ pub async fn media_import_dropped(app: AppHandle, window: WebviewWindow, id: Str
         let mut data = store.inner().0.lock().map_err(|_| "Media store unavailable")?;
         data.dropped.remove(&path).ok_or("Tệp chưa được kéo thả vào ứng dụng.")?
     };
+    import_path(&app,id,path)
+}
+fn import_path(app:&AppHandle,id:String,path:PathBuf)->Result<DroppedSource,String>{
     if crate::powerpoint::is_ppt(&path) {
-        let ppt = crate::powerpoint::register(&app, id, path)?;
+        let ppt = crate::powerpoint::register(app, id, path)?;
         return Ok(DroppedSource { id: ppt.id, name: ppt.name, url: ppt.url, kind: "ppt" });
     }
     if mime(&path).is_some() {
-        let video = register_video(&app, id, path)?;
+        let video = register_video(app, id, path)?;
         return Ok(DroppedSource { id: video.id, name: video.name, url: video.url, kind: "video" });
     }
     let mime = image_mime(&path).ok_or("Chỉ hỗ trợ ảnh, video hoặc PowerPoint.")?;

@@ -75,13 +75,14 @@ test('same-display source changes reuse fullscreen output and stage the next ima
 });
 
 
-test('image gallery has larger previews and open windows are compact icon buttons', () => {
+test('event cue list has a separate preview and open windows are compact icon buttons', () => {
   const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
   const css = readFileSync(new URL('../src/style.css', import.meta.url),'utf8');
-  assert.match(ui, /className="media-grid"/);
+  assert.match(ui, /<Scenario items=\{media\}/);
+  assert.doesNotMatch(ui,/source-add-row|media-grid/);
   assert.match(ui, /className="app-grid"/);
   assert.match(ui, /aria-pressed=\{identity\(w\) === selectedWindow\}/);
-  assert.match(css, /\.media-thumb \{[^}]*aspect-ratio: 16 \/ 9/);
+  assert.match(css, /\.sources \.selected-preview \{[^}]*aspect-ratio:var\(--preview-ratio\)/);
   assert.match(css, /\.app-tile \{[^}]*width: 36px/);
 });
 
@@ -122,7 +123,7 @@ test('videos are loaded from explicitly selected local files using a range-capab
   assert.match(rust, /projection_video_control/);
   assert.match(view, /projection-cleared/);
   assert.match(view, /onLoadedData=\{pending/);
-  assert.match(ui, /Thêm video/);
+  assert.match(ui, /native\.mediaPick/);
   assert.match(ui, /<Transport label="Video"/);
 });
 
@@ -144,7 +145,7 @@ test('native file drops are authorized by the OS and video/audio transports shar
   assert.doesNotMatch(ui, /<footer>|<header className="topbar">|controls=\{!isLiveVideoPreview\}/);
 });
 
-test('compact preview toolbar, wrapping quick-audio tags with a reserved row and main-only fullscreen', () => {
+test('compact projection toolbar, quick-audio column and main-only fullscreen', () => {
   const ui = readFileSync(new URL('../src/main.tsx', import.meta.url),'utf8');
   const css = readFileSync(new URL('../src/style.css', import.meta.url),'utf8');
   const capability = json('src-tauri/capabilities/control-fullscreen.json');
@@ -152,8 +153,8 @@ test('compact preview toolbar, wrapping quick-audio tags with a reserved row and
   for (const label of ['Chiếu video', 'Kiểm tra', 'Màn hình đen', 'Dừng', 'Fill']) assert.ok(toolbar.includes(label));
   assert.doesNotMatch(ui, /output-caption|outputName/);
   assert.match(css, /\.projection-toolbar \{[^}]*flex-wrap: nowrap/);
-  assert.match(css, /\.playback-stack \.sound-grid \{[^}]*display: flex[^}]*flex-wrap: wrap[^}]*align-content: flex-start[^}]*min-height: 56px/);
-  assert.match(css, /\.playback-stack \.sound-pad \{[^}]*width: max-content[^}]*height: 26px/);
+  assert.match(css, /\.soundboard-column \.sound-grid \{[^}]*flex-direction:column/);
+  assert.match(css, /\.soundboard-column \.sound-pad \{[^}]*width:100%[^}]*height:28px/);
   assert.match(ui, /control\.label !== 'main'/);
   assert.match(ui, /control\.setFullscreen\(next\)/);
   assert.match(ui, /event\.key === 'Escape' && controlFullscreen/);

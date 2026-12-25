@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Transport } from './transport';
+import { createPortal } from 'react-dom';
 import { Plus, Play, Pause, Ellipsis, AudioLines, Upload, Trash2, Pencil } from 'lucide-react';
 
 type Sound = { id: string; name: string; url?: string; fileName?: string };
@@ -12,7 +13,7 @@ const initial: Sound[] = [
   { id: 'opening', name: 'Khai mạc' },
 ];
 
-export function Soundboard({ notify }: { notify: (text: string) => void }) {
+export function Soundboard({ notify, transportHost }: { notify: (text: string) => void; transportHost?:HTMLElement|null }) {
   const [sounds, setSounds] = useState(initial);
   const [active, setActive] = useState<string | null>(null);
   const [playing, setPlaying] = useState(false);
@@ -60,11 +61,11 @@ export function Soundboard({ notify }: { notify: (text: string) => void }) {
     }
     try { await a.play(); } catch { notify('Không phát được âm thanh. Hãy kiểm tra định dạng tệp.'); }
   }
-  return <section className="panel soundboard">
-    <Transport label="Âm thanh" name={current?.name} enabled={!!current?.url} playing={playing} time={time} duration={duration} volume={volume}
+  return <section className="panel soundboard soundboard-column">
+    {transportHost && createPortal(<Transport label="Âm thanh" name={current?.name} enabled={!!current?.url} playing={playing} time={time} duration={duration} volume={volume}
       onPlay={() => { if (current) void play(current); }} onStop={stop} onSeek={value => { if (audio.current) { audio.current.currentTime = value; setTime(value); } }}
-      onVolume={value => { setVolume(value); if (audio.current) audio.current.volume = value / 100; }} loop={loop} onLoop={() => setLoop(!loop)}/>
-    <div className="panel-head"><div className="panel-title"><AudioLines size={15}/><h2>Âm thanh nhanh</h2></div><button className="subtle" onClick={() => choose(null)}><Plus size={14}/> Thêm</button></div>
+      onVolume={value => { setVolume(value); if (audio.current) audio.current.volume = value / 100; }} loop={loop} onLoop={() => setLoop(!loop)}/>,transportHost)}
+    <div className="panel-head"><div className="panel-title"><AudioLines size={15}/><h2>Âm thanh nhanh</h2></div><button className="subtle" aria-label="Thêm âm thanh" title="Thêm âm thanh" onClick={() => choose(null)}><Plus size={14}/></button></div>
     <input ref={input} type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac,.wma,.opus" hidden onChange={e => { const file = e.target.files?.[0]; if (file) attach(file); e.target.value = ''; }}/>
     <audio ref={audio} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onTimeUpdate={e => setTime(e.currentTarget.currentTime)} onLoadedMetadata={e => setDuration(e.currentTarget.duration)} onError={() => { setPlaying(false); notify('Không đọc được tệp âm thanh.'); }}/>
     <div className="sound-grid">{sounds.map(sound => {
