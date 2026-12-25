@@ -23,6 +23,7 @@ export const native = {
   audioPick:(id:string)=>invoke<DroppedSource|null>('audio_pick',{id}),
   audioSessions:(action:'list'|'volume'|'mute',id?:string,value?:number)=>invoke<AudioSession[]>('audio_sessions',{action,id:id??null,value:value??null}),
   pdfPage:(id:string,page:number)=>invoke<PdfPage>('pdf_page',{id,page}),
+  websiteDock:(id:string,rect:{x:number;y:number;width:number;height:number}|null)=>invoke<void>('website_dock',{id,rect}),
   websiteOpen:(id:string,url:string,token:string)=>invoke<void>('website_open',{id,url,token}),
   shortcutLaunch:(id:string)=>invoke<string>('shortcut_launch',{id}),
   saveScenario:(data:unknown,ids:string[])=>invoke<void>('scenario_save',{data,ids}),

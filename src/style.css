@@ -318,3 +318,31 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 .sources .panel-title h2 {font-size:12px;}
 .sources .source-tools {gap:1px;}
 .sources .source-tools .icon-btn {width:23px;height:25px;padding:2px;}
+
+/* Persistent mixer: one slim column, quick sounds remain below the monitor. */
+.workspace {grid-template-columns:clamp(180px,18%,244px) minmax(0,1fr) 180px;}
+.compact-mixer {width:180px;border-left:1px solid var(--line);padding:0 11px 10px;overflow:auto;}
+.compact-mixer .panel-head {min-height:34px;flex:none;}
+.compact-mixer .panel-head h2 {font-size:12px;white-space:nowrap;margin:0;font-weight:600;}
+.mix-channel {padding:10px 0 8px;flex:none;}
+.mix-label {display:flex;align-items:center;justify-content:space-between;gap:4px;font-size:12px;}
+.mix-label output {font-variant-numeric:tabular-nums;font-size:11px;color:var(--muted);}
+.mix-fader {display:flex;align-items:center;gap:6px;height:28px;}
+.mix-fader .icon-btn {width:23px;height:24px;padding:2px;}
+.mix-fader input {appearance:none;-webkit-appearance:none;min-width:0;flex:1;margin:0;height:6px;border-radius:6px;background:linear-gradient(to right,var(--accent) 0 var(--level),#414141 var(--level) 100%);cursor:pointer;}
+.mix-fader input::-webkit-slider-thumb {appearance:none;-webkit-appearance:none;width:13px;height:13px;border-radius:100%;background:#f1f1f1;border:1px solid #c4c4c4;}
+.mix-fader input:focus-visible {outline:2px solid var(--accent);outline-offset:3px;}
+.mix-muted .mix-fader input {opacity:.45;}
+.mix-muted .mix-label {color:var(--muted);}
+.mix-master {border-top:1px solid var(--line);margin-top:7px;padding-top:13px;}
+.interactive-toggle {gap:4px;white-space:nowrap;height:26px;}
+.interactive-toggle.active {background:#28495d;border-color:#79b9ee;color:#e4f2ff;}
+.interactive-frame {outline:1px solid var(--accent);}
+.fade-row select {background:#242424;color:#ddd;border:1px solid #666;border-radius:3px;font-size:11px;}
+@media(max-width:950px){
+ .workspace {grid-template-columns:180px minmax(0,1fr) 180px;}
+ .output-device-bar {flex-wrap:wrap;justify-content:flex-end;}
+ .header-actions {flex-wrap:wrap;justify-content:flex-end;height:auto!important;}
+ .projection-toolbar {flex-wrap:wrap;}
+ .media-transport {grid-template-columns:42px 22px 20px 43px minmax(16px,1fr) 19px 13px minmax(42px,90px) 24px;gap:2px;}
+}

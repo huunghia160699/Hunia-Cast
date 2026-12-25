@@ -104,7 +104,7 @@ pub async fn website_open(app:AppHandle,window:WebviewWindow,id:String,url:Strin
         let label=format!("website-{id}");
         let source=if let Some(w)=app.get_webview_window(&label){w}else{
             let w=WebviewWindowBuilder::new(&app,&label,WebviewUrl::External(url))
-                .title("Hunia Cast · Website").visible(false).inner_size(1000.,650.).on_navigation(|u|safe_web(u.as_str()).is_ok()).build().map_err(|e|e.to_string())?;
+                .title("Hunia Cast · Website").visible(false).focused(false).inner_size(1000.,650.).on_navigation(|u|safe_web(u.as_str()).is_ok()).build().map_err(|e|e.to_string())?;
             let m=app.primary_monitor().map_err(|e|e.to_string())?.ok_or("Không xác định màn hình chính")?;
             let p=m.position();let s=m.size();
             w.set_size(PhysicalSize::new(s.width.min(1000),s.height.min(650))).map_err(|e|e.to_string())?;
@@ -112,6 +112,7 @@ pub async fn website_open(app:AppHandle,window:WebviewWindow,id:String,url:Strin
             w
         };
         source.show().map_err(|e|e.to_string())?;
+        crate::website_dock::lower(&source);
         crate::capture::start_website(app,token,source).await
     }
     #[cfg(not(windows))]

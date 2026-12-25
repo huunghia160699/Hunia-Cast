@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import ts from 'typescript';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+async function tsModule(p){return import('data:text/javascript;base64,'+Buffer.from(ts.transpileModule(read(p),{compilerOptions:{module:ts.ModuleKind.ESNext}}).outputText).toString('base64'));}
+const {defaultMixer,effectiveGain,audioBus,restoreMixer}=await tsModule('src/mixer-bus.ts');
+const {physicalBounds}=await tsModule('src/website-bounds.ts');
+test('bus and master gain multiply independently; muting preserves fader levels',()=>{
+ const mix={levels:{video:100,background:35,effects:80,master:70},muted:{...defaultMixer.muted}};
+ assert.ok(Math.abs(effectiveGain(mix,'background')-.245)<1e-10);
+ assert.ok(Math.abs(effectiveGain(mix,'effects',50,.5)-.14)<1e-10);
+ assert.equal(effectiveGain(mix,'video'),.7);
+ mix.muted.effects=true;assert.equal(effectiveGain(mix,'effects'),0);assert.equal(mix.levels.effects,80);
+ mix.muted.master=true;assert.equal(effectiveGain(mix,'video'),0);
+ assert.equal(audioBus({id:'background'}),'background');assert.equal(audioBus({id:'applause'}),'effects');
+ assert.equal(audioBus({id:'applause',bus:'background'}),'background');
+});
+test('saved mixer clamps corrupt levels and restores missing older settings',()=>{
+ assert.deepEqual(restoreMixer(undefined),defaultMixer);
+ const mix=restoreMixer({levels:{video:155,master:-10,background:35.4,effects:NaN},muted:{video:true,master:'yes'}});
+ assert.deepEqual(mix.levels,{video:100,master:0,background:35,effects:100});
+ assert.equal(mix.muted.video,true);assert.equal(mix.muted.master,false);
+});
+test('physical docking geometry rounds inward with fractional Windows scaling',()=>{
+ assert.deepEqual(physicalBounds({left:10.2,top:20.2,right:510.8,bottom:300.8},1.25),{x:13,y:26,width:625,height:350});
+});
+test('mixer and website mode reuse real media paths and owned website window',()=>{
+ const main=read('src/main.tsx'),board=read('src/soundboard.tsx'),backend=read('src-tauri/src/website_dock.rs'),hook=read('src/website-interaction.ts');
+ assert.match(main,/<CompactMixer mix=/);assert.match(main,/videoGain=effectiveGain/);assert.match(main,/projectionVideoControl\(liveRevision, 'volume', videoGain\)/);
+ assert.match(board,/effectiveGain\(mixer.current,audioBus\(s\)/);
+ assert.match(backend,/GWLP_HWNDPARENT/);assert.match(backend,/primary_monitor\(\)/);assert.match(backend,/window.label\(\)!="main"/);
+ assert.match(backend,/SWP_NOMOVE\|SWP_NOSIZE\|SWP_NOACTIVATE/);
+ assert.doesNotMatch(backend,/SetParent\(/);
+ assert.match(hook,/native.websiteDock\(id,null\)/);
+ assert.match(main,/liveWebsite\?\?preparedWebsite/);
+});

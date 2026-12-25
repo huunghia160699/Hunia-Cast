@@ -4,19 +4,19 @@ import {Plus,Play,Pause,Ellipsis,AudioLines,Upload,Trash2,Pencil,Volume2,VolumeX
 import {desktop,native} from './native';
 import {routeMedia,fadeFactor} from './audio-routing';
 import {SessionMixer} from './audio-mixer';
+import {audioBus,effectiveGain,type MixerState,type AudioBus} from './mixer-bus';
 
-export type Sound={id:string;name:string;url?:string;fileName?:string;sourceId?:string;volume:number;loop:boolean;fadeIn:number;fadeOut:number};
+export type Sound={id:string;name:string;url?:string;fileName?:string;sourceId?:string;bus?:AudioBus;volume:number;loop:boolean;fadeIn:number;fadeOut:number};
 export const initialSounds:Sound[]=['Quốc ca','Vỗ tay','Trao thưởng','Nhạc nền','Đón khách','Khai mạc'].map((name,i)=>({id:['anthem','applause','awards','background','welcome','opening'][i],name,volume:75,loop:false,fadeIn:0,fadeOut:0}));
 export type SoundControls={stopAll:()=>void;trigger:(index:number)=>void};
 type Playback={playing:boolean;time:number;duration:number};
 const idle:Playback={playing:false,time:0,duration:0};
-export function Soundboard({notify,sounds,setSounds,controls,masterMuted,setMasterMuted,sinkId,setSinkId,videoVolume,setVideoVolume}:{notify:(s:string)=>void;sounds:Sound[];setSounds:React.Dispatch<React.SetStateAction<Sound[]>>;controls:Ref<SoundControls>;masterMuted:boolean;setMasterMuted:(v:boolean)=>void;sinkId:string;setSinkId:(v:string)=>void;videoVolume:number;setVideoVolume:(v:number)=>void}){
+export function Soundboard({notify,sounds,setSounds,controls,masterMuted,setMasterMuted,sinkId,setSinkId,videoVolume,setVideoVolume,mix,mixing,setMixing}:{notify:(s:string)=>void;sounds:Sound[];setSounds:React.Dispatch<React.SetStateAction<Sound[]>>;controls:Ref<SoundControls>;masterMuted:boolean;setMasterMuted:(v:boolean)=>void;sinkId:string;setSinkId:(v:string)=>void;videoVolume:number;setVideoVolume:(v:number)=>void;mix:MixerState;mixing:boolean;setMixing:(v:boolean)=>void}){
  const [active,setActive]=useState<string|null>(null);
  const [playing,setPlaying]=useState<Record<string,Playback>>({});
  const [menu,setMenu]=useState<string|null>(null);
  const [renaming,setRenaming]=useState<string|null>(null);
  const [label,setLabel]=useState('');
- const [mixing,setMixing]=useState(false);
  const [devices,setDevices]=useState<MediaDeviceInfo[]>([]);
  const players=useRef(new Map<string,HTMLAudioElement>());
  const fades=useRef(new Map<string,number>());
@@ -25,9 +25,9 @@ export function Soundboard({notify,sounds,setSounds,controls,masterMuted,setMast
  const target=useRef<string|null>(null);
  const urls=useRef(new Set<string>());
  const latest=useRef(sounds);latest.current=sounds;
- const muted=useRef(masterMuted);muted.current=masterMuted;
+ const mixer=useRef(mix);mixer.current=mix;
  function clearFade(id:string){const t=fades.current.get(id);if(t!==undefined)window.clearInterval(t);fades.current.delete(id);}
- function apply(id:string){const a=players.current.get(id),s=latest.current.find(x=>x.id===id);if(a&&s){a.volume=Math.max(0,Math.min(1,s.volume/100*(factors.current.get(id)??1)));a.muted=muted.current;a.loop=s.loop;}}
+ function apply(id:string){const a=players.current.get(id),s=latest.current.find(x=>x.id===id);if(a&&s){a.volume=effectiveGain(mixer.current,audioBus(s),s.volume,factors.current.get(id)??1);a.muted=a.volume===0;a.loop=s.loop;}}
  function fade(id:string,to:number,seconds:number,done?:()=>void){
   clearFade(id);const from=factors.current.get(id)??1;
   if(seconds<=0){factors.current.set(id,to);apply(id);done?.();return;}
@@ -36,7 +36,7 @@ export function Soundboard({notify,sounds,setSounds,controls,masterMuted,setMast
  function report(id:string,a:HTMLAudioElement){setPlaying(prev=>({...prev,[id]:{playing:!a.paused&&!a.ended,time:a.currentTime||0,duration:Number.isFinite(a.duration)?a.duration:0}}));}
  function stop(id:string,withFade=false){const a=players.current.get(id);if(!a)return;const finish=()=>{a.pause();try{a.currentTime=0;}catch{}factors.current.set(id,1);apply(id);report(id,a);};if(withFade&& !a.paused)fade(id,0,latest.current.find(x=>x.id===id)?.fadeOut??0,finish);else{clearFade(id);finish();}}
  function stopAll(){for(const id of players.current.keys())stop(id);}
- useEffect(()=>{for(const s of sounds)apply(s.id);},[sounds,masterMuted]);
+ useEffect(()=>{for(const s of sounds)apply(s.id);},[sounds,mix]);
  useEffect(()=>{for(const a of players.current.values())void routeMedia(a,sinkId).catch(e=>notify(String(e)));},[sinkId]);
  useEffect(()=>()=>{for(const i of fades.current.values())clearInterval(i);for(const a of players.current.values())a.pause();for(const u of urls.current) URL.revokeObjectURL(u);},[]);
  useEffect(()=>{if(!mixing)return;void navigator.mediaDevices?.enumerateDevices().then(list=>setDevices(list.filter(d=>d.kind==='audiooutput'))).catch(()=>{});},[mixing]);
@@ -68,7 +68,7 @@ export function Soundboard({notify,sounds,setSounds,controls,masterMuted,setMast
     {devices.filter(d=>d.deviceId&&d.deviceId!=='default').length===0&&<small>WebView2 hiện chỉ cung cấp thiết bị mặc định. Có thể đổi đầu ra trong Windows.</small>}
     <div className="mixer-row"><span>Video trình chiếu</span><input type="range" aria-label="Âm lượng video" min={0} max={100} value={videoVolume} onChange={e=>setVideoVolume(+e.target.value)}/><span>{videoVolume}%</span></div>
     <div className="mixer-head"><strong>Kênh âm thanh nhanh</strong><button className="subtle" onClick={()=>setMasterMuted(!masterMuted)}>{masterMuted?'Bật tiếng':'Tắt tiếng tổng'}</button></div>
-    {sounds.map(s=><div className="mixer-channel" key={s.id}><div className="mixer-row"><span title={s.name}>{s.name}</span><input aria-label={'Âm lượng '+s.name} type="range" min={0} max={100} value={s.volume} onChange={e=>patch(s.id,{volume:+e.target.value})}/><span>{s.volume}%</span><button className="subtle" disabled={!s.url} onClick={()=>void play(s)}>{playing[s.id]?.playing?'Tạm dừng':'Phát'}</button><button className="subtle" disabled={!s.url} onClick={()=>stop(s.id,true)}>Dừng</button></div><div className="fade-row"><label>Fade in <input type="number" min={0} max={30} step={.5} value={s.fadeIn} onChange={e=>patch(s.id,{fadeIn:Math.min(30,Math.max(0,+e.target.value))})}/>s</label><label>Fade out <input type="number" min={0} max={30} step={.5} value={s.fadeOut} onChange={e=>patch(s.id,{fadeOut:Math.min(30,Math.max(0,+e.target.value))})}/>s</label><label><input type="checkbox" checked={s.loop} onChange={e=>patch(s.id,{loop:e.target.checked})}/> Lặp</label></div></div>)}
+    {sounds.map(s=><div className="mixer-channel" key={s.id}><div className="mixer-row"><span title={s.name}>{s.name}</span><input aria-label={'Âm lượng '+s.name} type="range" min={0} max={100} value={s.volume} onChange={e=>patch(s.id,{volume:+e.target.value})}/><span>{s.volume}%</span><button className="subtle" disabled={!s.url} onClick={()=>void play(s)}>{playing[s.id]?.playing?'Tạm dừng':'Phát'}</button><button className="subtle" disabled={!s.url} onClick={()=>stop(s.id,true)}>Dừng</button></div><div className="fade-row"><label>Kênh <select value={audioBus(s)} onChange={e=>patch(s.id,{bus:e.target.value as AudioBus})}><option value="background">Nhạc nền</option><option value="effects">Hiệu ứng</option></select></label><label>Fade in <input type="number" min={0} max={30} step={.5} value={s.fadeIn} onChange={e=>patch(s.id,{fadeIn:Math.min(30,Math.max(0,+e.target.value))})}/>s</label><label>Fade out <input type="number" min={0} max={30} step={.5} value={s.fadeOut} onChange={e=>patch(s.id,{fadeOut:Math.min(30,Math.max(0,+e.target.value))})}/>s</label><label><input type="checkbox" checked={s.loop} onChange={e=>patch(s.id,{loop:e.target.checked})}/> Lặp</label></div></div>)}
     <SessionMixer notify={notify}/>
   </section></div>}
  </section>;
