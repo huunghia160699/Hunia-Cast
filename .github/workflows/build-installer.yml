@@ -1,5 +1,7 @@
 name: Build Installer
 on:
+  push:
+    branches: [build/alpha-f2c7f2a8]
   workflow_dispatch:
     inputs:
       signed:
@@ -20,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   installer:
-    runs-on: ${{ inputs.runner }}
+    runs-on: ${{ inputs.runner || 'windows-latest' }}
     timeout-minutes: 60
     env:
       HUNIA_CAST_UPDATE_BASE_URL: ${{ inputs.signed && vars.HUNIA_CAST_UPDATE_BASE_URL || '' }}
