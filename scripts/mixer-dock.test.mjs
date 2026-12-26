@@ -41,8 +41,18 @@ test('compact mixer is nested in playback below the monitor, not a third workspa
  const playback=main.slice(main.indexOf('<div className="playback-stack">'),main.indexOf('</main>'));
  assert.match(playback,/<div className="playback-controls">/);
  assert.match(playback,/<\/div>\s*<CompactMixer[^\n]+\/>\s*<\/div>\s*<\/section>/);
- assert.match(css,/\.playback-stack \{display:grid;grid-template-columns:minmax\(0,1fr\) 180px/);
- assert.doesNotMatch(css,/\.workspace\s*\{[^}]*grid-template-columns:[^;}]*minmax\(0,1fr\) 180px/);
+ assert.match(css,/\.playback-stack \{display:grid;grid-template-columns:minmax\(0,1fr\) clamp\(280px,35%,430px\)/);
+ assert.doesNotMatch(css,/\.workspace\s*\{[^}]*grid-template-columns:[^;}]*minmax\(0,1fr\) clamp\(280px,35%,430px\)/);
+});
+
+test('bottom console groups short transports, tags and single-line wide mixer rows',()=>{
+ const css=read('src/style.css'),board=read('src/soundboard.tsx'),mix=read('src/compact-mixer.tsx');
+ assert.match(board,/<div className="media-transports"[^>]*>\s*\{videoTransport\}\s*<Transport label="Âm thanh"/);
+ assert.match(board,/<div className="quick-audio">/);
+ assert.match(css,/\.media-transports \{width:100%;max-width:365px/);
+ assert.match(css,/@container playback-controls \(min-width:690px\)/);
+ assert.match(css,/\.mix-channel \{display:grid;grid-template-columns:80px 24px minmax\(0,1fr\) 35px/);
+ assert.match(mix,/<output className="mix-value">/);
 });
 
 test('quick audio header is button-free and new sounds can still be added as tags',()=>{

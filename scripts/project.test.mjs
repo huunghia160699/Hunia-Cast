@@ -155,7 +155,7 @@ test('compact projection toolbar, quick-audio tags beneath output and main-only 
   assert.match(css, /\.projection-toolbar \{[^}]*flex-wrap: nowrap/);
   assert.match(css, /\.playback-stack \.sound-grid \{[^}]*flex-wrap: wrap/);
   assert.match(css, /\.playback-stack \.sound-pad \{[^}]*height: 26px/);
-  assert.ok(ui.indexOf('<Soundboard notify=')>ui.indexOf('<div className="playback-stack">'));
+  assert.ok(ui.indexOf('<Soundboard videoTransport=')>ui.indexOf('<div className="playback-stack">'));
   assert.match(ui, /control\.label !== 'main'/);
   assert.match(ui, /control\.setFullscreen\(next\)/);
   assert.match(ui, /event\.key === 'Escape' && controlFullscreen/);
@@ -330,8 +330,8 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   const css = readFileSync(new URL('../src/style.css', import.meta.url),'utf8');
   const transport = readFileSync(new URL('../src/transport.tsx', import.meta.url),'utf8');
   const mixer = readFileSync(new URL('../src/compact-mixer.tsx', import.meta.url),'utf8');
-  assert.match(css,/minmax\(35px, 1fr\) 25px; align-items/);
-  assert.match(css,/minmax\(16px,1fr\) 19px;gap/);
+  assert.match(css,/minmax\(42px,1fr\) 25px; align-items/);
+  assert.match(css,/\.media-transport \.seek \{[^}]*max-width: 150px/);
   assert.doesNotMatch(css,/\.media-transport \.volume|volume-readout|volume-icon/);
   assert.doesNotMatch(transport,/onVolume|p\.volume|Volume2/);
   assert.equal((transport.match(/type="range"/g)||[]).length,1);
