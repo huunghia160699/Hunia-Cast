@@ -1,0 +1,72 @@
+name: Build Installer (one-off)
+on:
+  push:
+    branches: [build/alpha-f2c7f2a8]
+  workflow_dispatch:
+    inputs:
+      signed:
+        description: Create signed updater artifacts (requires dedicated Hunia Cast keys)
+        type: boolean
+        default: false
+      runner:
+        description: Windows runner
+        type: choice
+        options:
+          - windows-latest
+          - oneisland-windows
+        default: windows-latest
+permissions:
+  contents: read
+concurrency:
+  group: hunia-cast-installer
+  cancel-in-progress: false
+jobs:
+  installer:
+    runs-on: ${{ inputs.runner || 'windows-latest' }}
+    timeout-minutes: 60
+    env:
+      HUNIA_CAST_UPDATE_BASE_URL: ${{ inputs.signed && vars.HUNIA_CAST_UPDATE_BASE_URL || '' }}
+      HUNIA_CAST_UPDATE_PUBLIC_KEY: ${{ inputs.signed && vars.HUNIA_CAST_UPDATE_PUBLIC_KEY || '' }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.signed && secrets.HUNIA_CAST_SIGNING_PRIVATE_KEY || '' }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.signed && secrets.HUNIA_CAST_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Verify Windows target
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_OS -ne 'Windows' -or $env:RUNNER_ARCH -ne 'X64') { throw 'Windows x64 runner required' }
+          rustup target add x86_64-pc-windows-msvc
+      - name: Build unsigned installer
+        if: ${{ !inputs.signed }}
+        run: npm run build:installer
+      - name: Build signed update candidate
+        if: ${{ inputs.signed }}
+        shell: pwsh
+        run: |
+          foreach ($n in @('HUNIA_CAST_UPDATE_BASE_URL','HUNIA_CAST_UPDATE_PUBLIC_KEY','TAURI_SIGNING_PRIVATE_KEY')) {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($n))) { throw "Missing $n" }
+          }
+          $uri = [uri]$env:HUNIA_CAST_UPDATE_BASE_URL
+          if ($uri.Scheme -ne 'https' -or $uri.Host -notlike '*.public.blob.vercel-storage.com' -or $uri.AbsolutePath -ne '/' -or $uri.Query -or $uri.Fragment) { throw 'Expected Vercel Blob public origin' }
+          $overlay = @{bundle=@{createUpdaterArtifacts=$true};plugins=@{updater=@{pubkey=$env:HUNIA_CAST_UPDATE_PUBLIC_KEY;endpoints=@($env:HUNIA_CAST_UPDATE_BASE_URL.TrimEnd('/')+'/hunia-cast/alpha/latest.json')}}}
+          $overlay | ConvertTo-Json -Depth 8 | Set-Content src-tauri/tauri.signed.json -Encoding utf8
+          npm run tauri -- build --bundles nsis --target x86_64-pc-windows-msvc --config src-tauri/tauri.signed.json
+          if ($LASTEXITCODE -ne 0) { throw 'Build failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hunia-cast-alpha-windows-x64
+          path: |
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*.sig
+          if-no-files-found: error

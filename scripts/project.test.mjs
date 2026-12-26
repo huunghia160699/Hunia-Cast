@@ -185,7 +185,7 @@ test('window projection uses selected window capture only, shared live preview a
   assert.match(feed, /createImageBitmap/);
   assert.match(feed, /bitmap.close\(\)/);
   assert.match(feed, /clearRect/);
-  assert.match(lock, /name = "windows-capture"\nversion = "1.5.0"/);
+  assert.match(lock, /name = "windows-capture"\r?\nversion = "1.5.0"/);
 });
 
 test('PowerPoint is a dedicated local COM source with native monitor placement and slide controls', () => {
