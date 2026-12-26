@@ -17,7 +17,7 @@ test('event keyboard mappings, multiple independent players, and save/restore ar
  assert.match(ui,/native\.saveScenario/);assert.match(ui,/native\.loadScenario/);
  assert.match(audio,/new Map<string,HTMLAudioElement>/);assert.match(audio,/stopAll/);
  assert.match(audio,/fade\(s.id,1,s.fadeIn\)/);
- assert.match(backend,/assets:HashMap<String,PathBuf>/);
+ assert.match(backend,/assets:BTreeMap<String,PathBuf>/);
  assert.match(backend,/crate::video::import_path/);
 });
 test('website capture exemption is backend-owned, and PDF projection uses existing image staging',()=>{
@@ -26,4 +26,33 @@ test('website capture exemption is backend-owned, and PDF projection uses existi
  assert.match(capture,/source\.label\(\)\.starts_with\("website-"\)/);
  assert.match(capture,/validate_website/);assert.match(capture,/allow_own \|\| pid != std::process::id\(\)/);
  assert.match(ui,/native\.pdfPage/);assert.match(ui,/kind:'image',dataUrl:p.url/);
+});
+
+test('managed assets copy on all native import routes and publish complete snapshots only',()=>{
+ const video=read('src-tauri/src/video.rs'),ppt=read('src-tauri/src/powerpoint.rs'),library=read('src-tauri/src/asset_library.rs'),backend=read('src-tauri/src/local_source.rs');
+ assert.match(video,/let managed=crate::local_source::store_asset/);
+ assert.match(video,/import_asset\(app,id.clone\(\),managed.clone\(\)\)/);
+ assert.match(video,/remember\(app,&id,managed\)/);
+ assert.match(video,/spawn_blocking\(move\|\|import_path\(&app,id,path\)\)/);
+ assert.match(ppt,/crate::video::import_path\(&app,id,p\)/);
+ assert.match(library,/fs::copy\(&source, &staged\)/);
+ assert.ok(library.indexOf('sync_all()?;')<library.indexOf('fs::rename(&stage, &dest_dir)?;'));
+ assert.match(library,/fs::remove_dir_all\(&stage\)/);
+ assert.match(backend,/version:2,data,assets/);
+ assert.match(backend,/asset_library::saved_path/);
+ assert.match(backend,/resolve_saved/);
+ assert.match(backend,/scenario.backup.json/);
+});
+test('scenario auto-restores without dropping missing items, queues writes and checks local assets',()=>{
+ const ui=read('src/main.tsx'),board=read('src/soundboard.tsx'),mixer=read('src/compact-mixer.tsx');
+ assert.match(ui,/void loadScenario\(true\)/);
+ assert.match(ui,/saveTail.current.then\(\(\)=>native.saveScenario/);
+ assert.match(ui,/const restored=data.cues.map/);
+ assert.match(ui,/missing:!found\|\|found.kind!==c.type/);
+ assert.match(ui,/onCloseRequested/);
+ assert.match(ui,/scenarioLoadingRef.current\|\|importBusy.current/);
+ assert.match(ui,/native.checkScenario\(\[chosenMedia.sourceId\?\?chosenMedia.id\]\)/);
+ assert.match(ui,/native.openAssetDirectory/);
+ assert.match(board,/beginImport\(\)/);
+ assert.doesNotMatch(mixer,/onAdvanced|Mixer nâng cao/);
 });

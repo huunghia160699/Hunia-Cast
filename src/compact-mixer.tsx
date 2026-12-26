@@ -1,9 +1,9 @@
-import {Volume2,VolumeX,SlidersHorizontal} from 'lucide-react';
+import {Volume2,VolumeX} from 'lucide-react';
 import type {MixChannel,MixerState} from './mixer-bus';
 const rows:{id:MixChannel;label:string}[]=[{id:'video',label:'Video'},{id:'background',label:'Nhạc nền'},{id:'effects',label:'Hiệu ứng'},{id:'master',label:'Âm lượng tổng'}];
-export function CompactMixer({mix,onLevel,onMute,onAdvanced}:{mix:MixerState;onLevel:(id:MixChannel,value:number)=>void;onMute:(id:MixChannel)=>void;onAdvanced:()=>void}){
+export function CompactMixer({mix,onLevel,onMute}:{mix:MixerState;onLevel:(id:MixChannel,value:number)=>void;onMute:(id:MixChannel)=>void}){
  return <aside className="panel compact-mixer" aria-label="Mixer âm thanh">
-   <div className="panel-head"><h2>Mixer âm thanh</h2><button className="icon-btn" title="Mixer nâng cao" aria-label="Mixer nâng cao" onClick={onAdvanced}><SlidersHorizontal size={15}/></button></div>
+   <div className="panel-head"><h2>Mixer âm thanh</h2></div>
    {rows.map(({id,label})=><div key={id} className={'mix-channel'+(id==='master'?' mix-master':'')+(mix.muted[id]?' mix-muted':'')}>
      <span className="mix-label" title={label}>{label}</span>
      <button className="icon-btn" title={(mix.muted[id]?'Bật tiếng ':'Tắt tiếng ')+label} aria-label={(mix.muted[id]?'Bật tiếng ':'Tắt tiếng ')+label} aria-pressed={mix.muted[id]} onClick={()=>onMute(id)}>{mix.muted[id]?<VolumeX size={14}/>:<Volume2 size={14}/>}</button>

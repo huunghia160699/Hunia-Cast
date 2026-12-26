@@ -351,3 +351,5 @@ footer { display: flex; justify-content: space-between; align-items: center; gap
 .playback-stack .soundboard .soundboard-title {min-height:24px;}
 .sound-add-tag {display:inline-flex;align-items:center;justify-content:center;gap:4px;height:26px;padding:0 8px;border:1px dashed #626262;border-radius:4px;background:transparent;color:var(--muted);font:inherit;white-space:nowrap;cursor:pointer;}
 .sound-add-tag:hover {color:var(--accent);border-color:var(--accent);background:#263540;}
+
+.missing-file {color:#efb1a0!important;}

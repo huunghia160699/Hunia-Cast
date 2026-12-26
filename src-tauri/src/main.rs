@@ -9,6 +9,7 @@ mod video;
 mod capture;
 mod powerpoint;
 mod local_source;
+mod asset_library;
 mod audio_sessions;
 mod website_dock;
 
@@ -23,6 +24,7 @@ fn main() {
         .manage(capture::CaptureStore::default())
         .manage(powerpoint::PptStore::default())
         .manage(local_source::AssetStore::default())
+        .manage(local_source::ScenarioLock::default())
         .manage(website_dock::DockStore::default())
         .on_webview_event(|webview, event| {
             if webview.label() == "main" {
@@ -68,6 +70,8 @@ fn main() {
             video::audio_pick,
             local_source::scenario_save,
             local_source::scenario_load,
+            local_source::open_asset_directory,
+            local_source::scenario_check,
             local_source::pdf_page,
             local_source::shortcut_launch,
             local_source::website_open,

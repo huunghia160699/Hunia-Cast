@@ -21,7 +21,7 @@ pub struct VideoStore(Arc<Mutex<Registry>>);
 pub struct VideoSource { id: String, name: String, url: String }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct DroppedSource { id: String, name: String, url: String, kind: &'static str }
+pub struct DroppedSource { pub(crate) id: String, pub(crate) name: String, pub(crate) url: String, pub(crate) kind: &'static str }
 
 pub fn valid_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().enumerate().all(|(i,c)| if [8,13,18,23].contains(&i) { c == b'-' } else { c.is_ascii_hexdigit() })
@@ -79,7 +79,7 @@ pub async fn media_pick(app:AppHandle,window:WebviewWindow,ids:Vec<String>)->Res
     #[cfg(windows)]
     {
         let owner=window.hwnd().map_err(|e|e.to_string())?.0 as usize;
-        let paths=tauri::async_runtime::spawn_blocking(move||pick_paths(owner,"Tệp trình chiếu\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.mp4;*.webm;*.mov;*.mkv;*.m4v;*.ppt;*.pptx;*.pps;*.ppsx;*.pdf;*.lnk;*.url\0\0",true)).await.map_err(|e|e.to_string())??;
+        let paths=tauri::async_runtime::spawn_blocking(move||pick_paths(owner,"Tệp trình chiếu\0*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp;*.mp4;*.webm;*.mov;*.mkv;*.m4v;*.ppt;*.pptx;*.pps;*.ppsx;*.pdf;*.lnk;*.url;*.mp3;*.wav;*.ogg;*.opus;*.m4a;*.aac;*.flac;*.wma\0\0",true)).await.map_err(|e|e.to_string())??;
         tauri::async_runtime::spawn_blocking(move||{
             let mut result=PickedMedia{sources:Vec::new(),failed:paths.len().saturating_sub(ids.len())};
             for (path,id) in paths.into_iter().zip(ids) {
@@ -102,7 +102,8 @@ pub async fn video_pick(app: AppHandle, window: WebviewWindow, id: String) -> Re
         let owner = window.hwnd().map_err(|e| e.to_string())?.0 as usize;
         let selected = tauri::async_runtime::spawn_blocking(move || pick_path(owner, false)).await.map_err(|e| e.to_string())??;
         let Some(path) = selected else { return Ok(None); };
-        register_video(&app, id, path).map(Some)
+        if mime(&path).is_none(){return Err("Định dạng video không được hỗ trợ.".into());}
+        tauri::async_runtime::spawn_blocking(move||import_path(&app,id,path).map(|s|Some(VideoSource{id:s.id,name:s.name,url:s.url}))).await.map_err(|e|e.to_string())?
     }
 }
 
@@ -159,13 +160,17 @@ pub async fn media_import_dropped(app: AppHandle, window: WebviewWindow, id: Str
         let mut data = store.inner().0.lock().map_err(|_| "Media store unavailable")?;
         data.dropped.remove(&path).ok_or("Tệp chưa được kéo thả vào ứng dụng.")?
     };
-    import_path(&app,id,path)
+    tauri::async_runtime::spawn_blocking(move||import_path(&app,id,path)).await.map_err(|e|e.to_string())?
 }
 pub fn import_path(app:&AppHandle,id:String,path:PathBuf)->Result<DroppedSource,String>{
-    let path=path.canonicalize().map_err(|e|e.to_string())?;
-    if !path.is_file(){return Err("Chọn tệp hợp lệ.".into());}
-    let result=import_asset(app,id.clone(),path.clone())?;
-    crate::local_source::remember(app,&id,path)?;
+    if !valid_id(&id) {return Err("Invalid asset ID".into());}
+    let supported=audio_mime(&path).is_some()||mime(&path).is_some()||image_mime(&path).is_some()||
+        crate::powerpoint::is_ppt(&path)||path.extension().is_some_and(|e|["pdf","lnk","url"].iter().any(|kind|e.eq_ignore_ascii_case(*kind)));
+    if !supported {return Err("Định dạng tệp không được hỗ trợ.".into());}
+    if image_mime(&path).is_some()&&std::fs::metadata(&path).is_ok_and(|m|m.len()>16*1024*1024){return Err("Ảnh phải nhỏ hơn 16 MB.".into());}
+    let managed=crate::local_source::store_asset(app,&id,&path)?;
+    let result=import_asset(app,id.clone(),managed.clone())?;
+    crate::local_source::remember(app,&id,managed)?;
     Ok(result)
 }
 fn audio_mime(path:&std::path::Path)->Option<&'static str>{
@@ -180,7 +185,7 @@ pub async fn audio_pick(app:AppHandle,window:WebviewWindow,id:String)->Result<Op
     {
         let owner=window.hwnd().map_err(|e|e.to_string())?.0 as usize;
         let file=tauri::async_runtime::spawn_blocking(move||pick_paths(owner,"Âm thanh\0*.mp3;*.wav;*.ogg;*.opus;*.m4a;*.aac;*.flac;*.wma\0\0",false)).await.map_err(|e|e.to_string())??;
-        match file.into_iter().next(){Some(p)=>{if audio_mime(&p).is_none(){return Err("Không phải âm thanh.".into());}import_path(&app,id,p).map(Some)},None=>Ok(None)}
+        match file.into_iter().next(){Some(p)=>{if audio_mime(&p).is_none(){return Err("Không phải âm thanh.".into());}tauri::async_runtime::spawn_blocking(move||import_path(&app,id,p).map(Some)).await.map_err(|e|e.to_string())?},None=>Ok(None)}
     }
     #[cfg(not(windows))]
     {let _=app;Err("Windows only".into())}

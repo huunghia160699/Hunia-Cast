@@ -6,7 +6,7 @@ export interface UpdateConfiguration { configured: boolean; development: boolean
 export type ProjectionFrame = { kind: 'image' | 'video' | 'window' | 'ppt' | 'test' | 'black'; dataUrl: string | null; fit: 'contain' | 'cover'; volume?: number; slide?: number; pptImage?: string; pptNative?: boolean; cueId?: string; sinkId?:string };
 export interface AudioSession {id:string;name:string;pid:number;volume:number;muted:boolean}
 export interface PdfPage {count:number;url:string|null}
-export interface SavedScenario {data:unknown;sources:DroppedSource[];failed:number}
+export interface SavedScenario {data:unknown;sources:DroppedSource[];failed:number;recovered:boolean}
 export interface VideoSource { id: string; name: string; url: string }
 export interface DroppedSource { id: string; name: string; url: string; kind: 'image' | 'video' | 'ppt' | 'pdf' | 'shortcut' | 'audio' }
 export interface PptInfo { count: number }
@@ -28,6 +28,8 @@ export const native = {
   shortcutLaunch:(id:string)=>invoke<string>('shortcut_launch',{id}),
   saveScenario:(data:unknown,ids:string[])=>invoke<void>('scenario_save',{data,ids}),
   loadScenario:()=>invoke<SavedScenario|null>('scenario_load'),
+  checkScenario:(ids:string[])=>invoke<string[]>('scenario_check',{ids}),
+  openAssetDirectory:()=>invoke<void>('open_asset_directory'),
   pptPick: (id: string) => invoke<VideoSource | null>('ppt_pick', { id }),
   pptInfo: (id: string) => invoke<PptInfo>('ppt_info', { id }),
   pptSlide: (id: string, index: number, thumbnail = false) => invoke<PptSlide>('ppt_slide', { id, index, thumbnail }),

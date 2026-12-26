@@ -22,7 +22,7 @@ export function Scenario({items, selected, live, query, onSelect, onChange, onAd
           onPointerCancel={()=>{drag.current=null;setDrop(null);}}><GripVertical size={13}/></button>
         <button className="cue-select" title={m.name} aria-pressed={selected===m.id} onClick={()=>{onSelect(m.id);setMenu('');}}>
           <span className="cue-number">{i+1}</span>{m.type==='image'?<Image size={14}/>:m.type==='video'?<Film size={14}/> :m.type==='pdf'?<FileText size={14}/>:m.type==='website'?<Globe size={14}/>:m.type==='shortcut'?<AppWindow size={14}/>:<Presentation size={14}/>}
-          <span className="cue-description"><strong>{m.name}</strong><small>{labels[m.type]}</small></span>
+          <span className="cue-description"><strong>{m.name}</strong><small className={m.missing?'missing-file':undefined}>{m.missing?'Thiếu tệp · ':''}{labels[m.type]}</small></span>
         </button>
         <button className="icon-btn cue-menu" aria-label={'Tùy chỉnh '+m.name} onClick={()=>setMenu(menu===m.id?'':m.id)}><Ellipsis size={15}/></button>
       </div>

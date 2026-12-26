@@ -1,6 +1,6 @@
 // Only explicitly selected OS files are registered by video.rs.
 use serde::{Deserialize,Serialize};
-use std::{collections::HashMap,path::PathBuf,sync::Mutex};
+use std::{collections::{HashMap,BTreeMap},path::PathBuf,sync::Mutex};
 use tauri::{AppHandle,Manager,WebviewWindow};
 #[derive(Default)]
 pub struct AssetStore(pub Mutex<HashMap<String,PathBuf>>);
@@ -11,38 +11,88 @@ pub fn path(app:&AppHandle,id:&str)->Result<PathBuf,String>{
     app.state::<AssetStore>().0.lock().map_err(|_|"Asset store unavailable")?.get(id).cloned().ok_or("Tệp chưa được đăng ký.".into())
 }
 fn main_only(window:&WebviewWindow)->Result<(),String>{if window.label()=="main"{Ok(())}else{Err("Invalid controller".into())}}
+#[derive(Default)]
+pub struct ScenarioLock(Mutex<()>);
 #[derive(Serialize,Deserialize)]
-struct Saved { version:u32, data:serde_json::Value, assets:HashMap<String,PathBuf> }
+struct Saved { version:u32, data:serde_json::Value, assets:BTreeMap<String,PathBuf> }
 #[derive(Serialize)]
-pub struct Restored { data:serde_json::Value, sources:Vec<crate::video::DroppedSource>, failed:usize }
-fn scenario_path(app:&AppHandle)->Result<PathBuf,String>{
+pub struct Restored { data:serde_json::Value, sources:Vec<crate::video::DroppedSource>, failed:usize, recovered:bool }
+fn app_dir(app:&AppHandle)->Result<PathBuf,String>{
     let dir=app.path().app_local_data_dir().map_err(|e|e.to_string())?;
-    std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;Ok(dir.join("scenario.json"))
+    std::fs::create_dir_all(&dir).map_err(|e|e.to_string())?;Ok(dir)
+}
+pub fn store_asset(app:&AppHandle,id:&str,source:&std::path::Path)->Result<PathBuf,String>{
+    crate::asset_library::snapshot(&app_dir(app)?,id,source).map_err(|e|format!("Không thể sao chép tệp vào Hunia Cast: {e}"))
+}
+fn read_saved(path:&std::path::Path)->Result<Saved,String>{
+    if std::fs::metadata(path).map_err(|e|e.to_string())?.len()>4*1024*1024{return Err("Kịch bản quá lớn.".into());}
+    let saved:Saved=serde_json::from_slice(&std::fs::read(path).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
+    if !matches!(saved.version,1|2)||saved.assets.len()>500||!saved.data.get("cues").is_some_and(|v|v.is_array())||!saved.data.get("sounds").is_some_and(|v|v.is_array()){return Err("Kịch bản không hợp lệ.".into());}
+    Ok(saved)
 }
 #[tauri::command]
-pub fn scenario_save(app:AppHandle,window:WebviewWindow,data:serde_json::Value,ids:Vec<String>)->Result<(),String>{
+pub async fn scenario_save(app:AppHandle,window:WebviewWindow,data:serde_json::Value,ids:Vec<String>)->Result<(),String>{
     main_only(&window)?;
     if ids.len()>500||!ids.iter().all(|id|crate::video::valid_id(id)){return Err("Invalid scenario assets".into());}
-    let assets:HashMap<_,_>=ids.into_iter().filter_map(|id|path(&app,&id).ok().map(|p|(id,p))).collect();
-    let body=serde_json::to_vec_pretty(&Saved{version:1,data,assets}).map_err(|e|e.to_string())?;
-    if body.len()>4*1024*1024{return Err("Kịch bản quá lớn.".into());}
-    let dest=scenario_path(&app)?;let tmp=dest.with_extension("tmp");
-    std::fs::write(&tmp,body).map_err(|e|e.to_string())?;
-    std::fs::rename(tmp,dest).map_err(|e|e.to_string())
+    tauri::async_runtime::spawn_blocking(move||{
+        let lock=app.state::<ScenarioLock>();let _guard=lock.0.lock().map_err(|_|"Scenario storage unavailable")?;
+        let dir=app_dir(&app)?;
+        let assets:BTreeMap<_,_>=ids.into_iter().filter_map(|id|path(&app,&id).ok().map(|p|(id,crate::asset_library::saved_path(&dir,&p)))).collect();
+        let body=serde_json::to_vec_pretty(&Saved{version:2,data,assets}).map_err(|e|e.to_string())?;
+        if body.len()>4*1024*1024{return Err("Kịch bản quá lớn.".into());}
+        let dest=dir.join("scenario.json");
+        if read_saved(&dest).is_ok(){
+            let previous=std::fs::read(&dest).map_err(|e|e.to_string())?;
+            if previous==body {return Ok(());}
+            crate::asset_library::atomic_write(&dir.join("scenario.backup.json"),&previous).map_err(|e|e.to_string())?;
+        }
+        crate::asset_library::atomic_write(&dest,&body).map_err(|e|e.to_string())
+    }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
 pub async fn scenario_load(app:AppHandle,window:WebviewWindow)->Result<Option<Restored>,String>{
     main_only(&window)?;
     tauri::async_runtime::spawn_blocking(move||{
-        let dest=scenario_path(&app)?;
-        if !dest.exists(){return Ok(None);}
-        if std::fs::metadata(&dest).map_err(|e|e.to_string())?.len()>4*1024*1024{return Err("Kịch bản quá lớn.".into());}
-        let saved:Saved=serde_json::from_slice(&std::fs::read(dest).map_err(|e|e.to_string())?).map_err(|e|e.to_string())?;
-        if saved.version!=1||saved.assets.len()>500{return Err("Kịch bản không hợp lệ.".into());}
+        let dir=app_dir(&app)?;
+        let (saved,recovered)={
+            let lock=app.state::<ScenarioLock>();let _guard=lock.0.lock().map_err(|_|"Scenario storage unavailable")?;
+            let dest=dir.join("scenario.json");let backup=dir.join("scenario.backup.json");
+            if !dest.exists()&&!backup.exists(){return Ok(None);}
+            match read_saved(&dest){Ok(s)=>(s,false),Err(e)=>(read_saved(&backup).map_err(|_|e)?,true)}
+        };
         let mut sources=Vec::new();let mut failed=0;
-        for (id,p) in saved.assets {if crate::video::valid_id(&id){match crate::video::import_path(&app,id,p){Ok(s)=>sources.push(s),Err(_)=>failed+=1}}else{failed+=1}}
-        Ok(Some(Restored{data:saved.data,sources,failed}))
+        for (id,p) in saved.assets {
+            match crate::asset_library::resolve_saved(&dir,&id,&p){
+                Ok(p)=>{
+                    match crate::video::import_path(&app,id.clone(),p.clone()){
+                        Ok(s)=>sources.push(s),
+                        Err(_)=>{let _=remember(&app,&id,p);failed+=1;}
+                    }
+                },Err(_)=>failed+=1
+            }
+        }
+        Ok(Some(Restored{data:saved.data,sources,failed,recovered}))
     }).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn scenario_check(app:AppHandle,window:WebviewWindow,ids:Vec<String>)->Result<Vec<String>,String>{
+    main_only(&window)?;
+    if ids.len()>500||!ids.iter().all(|id|crate::video::valid_id(id)){return Err("Invalid scenario assets".into());}
+    tauri::async_runtime::spawn_blocking(move||Ok::<Vec<String>,String>(ids.into_iter().filter(|id|path(&app,id).ok().and_then(|p|std::fs::File::open(p).ok()).and_then(|f|f.metadata().ok()).map_or(true,|m|!m.is_file()||m.len()==0)).collect())).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub fn open_asset_directory(app:AppHandle,window:WebviewWindow)->Result<(),String>{
+    main_only(&window)?;
+    let base=app_dir(&app)?;
+    crate::asset_library::root(&base).map_err(|e|e.to_string())?;
+    #[cfg(windows)]
+    {
+        let exe=PathBuf::from(std::env::var_os("SystemRoot").ok_or("Windows directory unavailable")?).join("explorer.exe");
+        std::process::Command::new(exe).arg(base.join("assets")).spawn().map_err(|e|e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {Err("Windows only".into())}
 }
 #[cfg(windows)]
 pub fn powershell(script:&str,envs:&[(&str,String)])->Result<String,String>{

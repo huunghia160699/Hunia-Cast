@@ -31,7 +31,10 @@ pub fn register(app: &AppHandle, id: String, path: PathBuf) -> Result<PptSource,
     let name = path.file_name().ok_or("Invalid PowerPoint filename")?.to_string_lossy().into_owned();
     let state = app.state::<PptStore>();
     let mut store = state.0.lock().map_err(|_| "PowerPoint state unavailable")?;
-    if store.files.contains_key(&id) { return Err("Duplicate PowerPoint source".into()); }
+    if let Some(existing)=store.files.get(&id) {
+        if existing==&path {return Ok(PptSource{id,name,url:String::new()});}
+        return Err("Duplicate PowerPoint source".into());
+    }
     if store.files.len() >= 256 { return Err("Đã đạt giới hạn tệp PowerPoint trong phiên.".into()); }
     store.files.insert(id.clone(), path);
     Ok(PptSource { id, name, url: String::new() })
@@ -94,7 +97,8 @@ pub async fn ppt_pick(app: AppHandle, window: WebviewWindow, id: String) -> Resu
     {
         let owner = window.hwnd().map_err(|e| e.to_string())?.0 as usize;
         let path = tauri::async_runtime::spawn_blocking(move || crate::video::pick_path(owner, true)).await.map_err(|e| e.to_string())??;
-        path.map(|p| register(&app,id,p)).transpose()
+        if path.as_ref().is_some_and(|p|!is_ppt(p)){return Err("Không phải PowerPoint.".into());}
+        tauri::async_runtime::spawn_blocking(move||path.map(|p|crate::video::import_path(&app,id,p).map(|s|PptSource{id:s.id,name:s.name,url:s.url})).transpose()).await.map_err(|e|e.to_string())?
     }
     #[cfg(not(windows))]
     { let _ = (app,id); Err("PowerPoint yêu cầu Windows.".into()) }
