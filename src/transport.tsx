@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import { Play, Pause, Square, Repeat, Volume2 } from 'lucide-react';
+import { Play, Pause, Square, Repeat } from 'lucide-react';
 
 const format = (n: number) => !Number.isFinite(n) ? '0:00' : Math.floor(n / 60) + ':' + String(Math.floor(n % 60)).padStart(2, '0');
 interface TransportProps {
   label: string; name?: string; enabled: boolean; playing: boolean; time: number; duration: number;
-  volume: number; onPlay: () => void; onStop: () => void; onSeek: (value: number) => void; onVolume: (value: number) => void;
+  onPlay: () => void; onStop: () => void; onSeek: (value: number) => void;
   loop?: boolean; onLoop?: () => void;
 }
 export function Transport(p: TransportProps) {
@@ -19,6 +19,5 @@ export function Transport(p: TransportProps) {
     <span className="time">{format(shownTime)} / {format(duration)}</span>
     <input className="seek" aria-label={'Tiến trình ' + p.label} type="range" min={0} max={duration || 1} step={0.1} value={Math.max(0, Math.min(shownTime || 0, duration || 1))} disabled={!p.enabled || !duration} onPointerDown={() => { setDragTime(p.time); setDragging(true); }} onPointerUp={() => setDragging(false)} onPointerCancel={() => setDragging(false)} onChange={e => { const value = +e.target.value; setDragTime(value); p.onSeek(value); }}/>
     {p.onLoop ? <button className={'icon-btn loop ' + (p.loop ? 'enabled' : '')} aria-pressed={p.loop} title="Phát lặp" aria-label="Phát lặp âm thanh" onClick={p.onLoop}><Repeat size={15}/></button> : <span className="transport-spacer"/>}
-    <Volume2 size={15} className="volume-icon"/><input aria-label={'Âm lượng ' + p.label} className="volume" type="range" min={0} max={100} value={p.volume} onChange={e => p.onVolume(+e.target.value)}/><span className="volume-readout">{p.volume}%</span>
   </div>;
 }

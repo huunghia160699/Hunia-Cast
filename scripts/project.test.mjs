@@ -138,7 +138,7 @@ test('native file drops are authorized by the OS and video/audio transports shar
   assert.match(main, /DragDropEvent\::Drop/);
   assert.match(backend, /data\.dropped\.remove\(&path\)/);
   assert.match(ui, /media-dropped/);
-  assert.match(ui, /onVolume=\{setVideoVolume\}/);
+  assert.match(ui, /<CompactMixer mix=\{mix\} onLevel=\{setMixLevel\}/);
   assert.match(view, /video\.muted = video\.volume === 0/);
   assert.match(ui, /<Transport label="Video"/);
   assert.match(sound, /<Transport label="Âm thanh"/);
@@ -326,11 +326,16 @@ test('PowerPoint recovers stale COM decks, rejects editor roots and falls back t
   assert.match(backend,/COM fullscreen: \{\}; lớp cửa sổ mới: \{\}/);
 });
 
- test('video and quick audio share a longer responsive volume slider', () => {
+ test('video and quick audio transports only seek; mixer handles volume', () => {
   const css = readFileSync(new URL('../src/style.css', import.meta.url),'utf8');
   const transport = readFileSync(new URL('../src/transport.tsx', import.meta.url),'utf8');
-  assert.match(css,/minmax\(35px, 1fr\) 25px 15px clamp\(125px, 20%, 240px\)/);
-  assert.match(css,/minmax\(30px,1fr\) 23px 14px clamp\(100px, 22%, 160px\)/);
-  assert.match(css,/\.media-transport \.volume \{ height: 18px; cursor: pointer; \}/);
-  assert.match(transport,/className="volume" type="range" min=\{0\} max=\{100\}/);
+  const mixer = readFileSync(new URL('../src/compact-mixer.tsx', import.meta.url),'utf8');
+  assert.match(css,/minmax\(35px, 1fr\) 25px; align-items/);
+  assert.match(css,/minmax\(16px,1fr\) 19px;gap/);
+  assert.doesNotMatch(css,/\.media-transport \.volume|volume-readout|volume-icon/);
+  assert.doesNotMatch(transport,/onVolume|p\.volume|Volume2/);
+  assert.equal((transport.match(/type="range"/g)||[]).length,1);
+  assert.match(transport,/className="seek"/);
+  assert.match(transport,/p\.onSeek\(value\)/);
+  assert.match(mixer,/onLevel\(id,\+e.target.value\)/);
 });
