@@ -73,3 +73,23 @@ impl SwapOutput{
   Ok(())
  }
 }
+
+impl SwapOutput{
+ /// Upload an exact-size BGRA frame to the current swap-chain back buffer.
+ /// Scaling and shader sampling are deliberately separate from this upload path.
+ pub fn present_bgra(&self,width:u32,height:u32,pixels:&[u8],vsync:bool)->windows::core::Result<()>{
+  let invalid=||windows::core::Error::from_hresult(windows::core::HRESULT(0x80070057u32 as i32));
+  let pitch=width.checked_mul(4).ok_or_else(invalid)?;
+  let size=(pitch as usize).checked_mul(height as usize).ok_or_else(invalid)?;
+  if width==0||height==0||pixels.len()!=size{return Err(invalid());}
+  unsafe{
+   let buffer:ID3D11Texture2D=self.chain.GetBuffer(0)?;
+   let mut desc=windows::Win32::Graphics::Direct3D11::D3D11_TEXTURE2D_DESC::default();
+   buffer.GetDesc(&mut desc);
+   if desc.Width!=width||desc.Height!=height{return Err(invalid());}
+   self.renderer.context.UpdateSubresource(&buffer,0,None,pixels.as_ptr().cast(),pitch,0);
+   self.chain.Present(if vsync{1}else{0},DXGI_PRESENT(0)).ok()?;
+  }
+  Ok(())
+ }
+}
