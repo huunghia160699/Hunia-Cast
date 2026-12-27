@@ -68,6 +68,9 @@ impl Capture {
   let flags=(latest.clone(),stop.clone());let err=error.clone();let done=stop.clone();
   std::thread::spawn(move||{
    let result=(||->Result<(),Box<dyn std::error::Error+Send+Sync>>{
+    let matches=windows().into_iter().filter(|w|w.title==title).count();
+    if matches!=1{return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,"Tiêu đề cửa sổ không duy nhất hoặc nguồn đã đóng. Hãy chọn lại.").into());}
+    if done.load(Ordering::Relaxed){return Ok(());}
     let window=Window::from_name(&title)?;
     let settings=Settings::new(window,CursorCaptureSettings::WithoutCursor,DrawBorderSettings::Default,SecondaryWindowSettings::Default,MinimumUpdateIntervalSettings::Default,DirtyRegionSettings::Default,ColorFormat::Rgba8,flags);
     Handler::start(settings)?;
