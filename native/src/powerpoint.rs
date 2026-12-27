@@ -52,6 +52,29 @@ impl PowerPoint {
         }
         Ok(())
     }
+    pub fn slide_info(&self)->Result<(i32,i32)>{
+        let view=self.view.as_ref().ok_or_else(||windows::core::Error::from_hresult(windows::core::HRESULT(0x80004005u32 as i32)))?;
+        let presentation=self.presentation.as_ref().ok_or_else(||windows::core::Error::from_hresult(windows::core::HRESULT(0x80004005u32 as i32)))?;
+        let slides=object(presentation,"Slides",DISPATCH_PROPERTYGET,vec![])?;
+        let slide=object(view,"Slide",DISPATCH_PROPERTYGET,vec![])?;
+        Ok((i32::try_from(&invoke(&slide,"SlideIndex",DISPATCH_PROPERTYGET,vec![])?)?,i32::try_from(&invoke(&slides,"Count",DISPATCH_PROPERTYGET,vec![])?)?))
+    }
+    pub fn goto(&self,index:i32)->Result<()>{
+        if let Some(view)=&self.view{invoke(view,"GotoSlide",DISPATCH_METHOD,vec![VARIANT::from(-1i32),VARIANT::from(index)])?;}Ok(())
+    }
+    pub fn blackout(&self,black:bool)->Result<()>{
+        use windows::Win32::System::Com::DISPATCH_PROPERTYPUT;
+        if let Some(view)=&self.view{
+            let name:Vec<u16>="State".encode_utf16().chain(Some(0)).collect();
+            let ptr=PCWSTR(name.as_ptr());let mut id=0;let mut named=-3i32;
+            let mut value=VARIANT::from(if black{3i32}else{1i32});
+            unsafe{
+                view.GetIDsOfNames(&GUID::zeroed(),&ptr,1,0x0409,&mut id)?;
+                let params=DISPPARAMS{rgvarg:&mut value,rgdispidNamedArgs:&mut named,cArgs:1,cNamedArgs:1};
+                view.Invoke(id,&GUID::zeroed(),0x0409,DISPATCH_PROPERTYPUT,&params,None,None,None)?;
+            }
+        }Ok(())
+    }
     pub fn next(&self) -> Result<()> { self.command("Next") }
     pub fn previous(&self) -> Result<()> { self.command("Previous") }
     fn command(&self, name: &str) -> Result<()> {
