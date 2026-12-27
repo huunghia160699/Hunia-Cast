@@ -116,7 +116,14 @@ impl eframe::App for Cast {
     if ui.button("Màn đen").clicked(){self.blackout=!self.blackout;}
     if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;} }
    });
-   #[cfg(windows)] if let Some(p)=&mut self.player {if ui.button(if p.paused {"Phát"}else{"Tạm dừng"}).clicked(){p.toggle();} ui.label(&p.status);}
+   #[cfg(windows)] if let Some(p)=&mut self.player {if ui.button(if p.paused {"Phát"}else{"Tạm dừng"}).clicked(){p.toggle();} ui.horizontal(|ui|{
+    let mut pos=p.position;
+    let duration=p.duration.max(0.0);
+    ui.label(format!("{:02}:{:02}",pos as u64/60,pos as u64%60));
+    let response=ui.add_enabled(duration>0.0,egui::Slider::new(&mut pos,0.0..=duration.max(1.0)).show_value(false));
+    if response.changed(){p.seek_to(pos);}
+    ui.label(format!("{:02}:{:02}",duration as u64/60,duration as u64%60));
+   });ui.label(&p.status);}
    let ratio=if self.widescreen{16.0/9.0}else{4.0/3.0};
    let (area,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),(ui.available_height()-45.0).max(0.0)),egui::Sense::hover());
    let width=area.width().min(area.height()*ratio);
