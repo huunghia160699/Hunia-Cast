@@ -61,3 +61,36 @@ pub fn download()->mpsc::Receiver<DownloadEvent>{
  let _=tx.send(match result{Ok(path)=>DownloadEvent::Ready(path),Err(e)=>DownloadEvent::Error(e)});
  });rx
 }
+
+#[cfg(test)]
+mod tests{
+ use super::*;
+ use ed25519_dalek::{SigningKey,Signer};
+ fn envelope(payload:&[u8],key:&SigningKey)->Vec<u8>{
+  serde_json::to_vec(&serde_json::json!({"payload":STANDARD.encode(payload),"signature":STANDARD.encode(key.sign(payload).to_bytes())})).unwrap()
+ }
+ fn payload(url:&str,hash:&str,version:&str)->Vec<u8>{
+  serde_json::to_vec(&serde_json::json!({"version":version,"url":url,"sha256":hash,"notes":"test"})).unwrap()
+ }
+ #[test] fn accepts_signed_manifest(){
+  let key=SigningKey::from_bytes(&[7;32]);
+  let data=payload("https://example.invalid/update.exe",&"a".repeat(64),"0.3.0");
+  assert!(verify(&envelope(&data,&key),&key.verifying_key().to_bytes()).is_ok());
+ }
+ #[test] fn rejects_wrong_key(){
+  let key=SigningKey::from_bytes(&[7;32]);let other=SigningKey::from_bytes(&[8;32]);
+  assert!(verify(&envelope(&payload("https://example.invalid/update.exe",&"a".repeat(64),"0.3.0"),&key),&other.verifying_key().to_bytes()).is_err());
+ }
+ #[test] fn rejects_invalid_metadata_even_when_signed(){
+  let key=SigningKey::from_bytes(&[7;32]);
+  for data in [payload("http://example.invalid/update.exe",&"a".repeat(64),"0.3.0"),payload("https://example.invalid/update.exe","bad","0.3.0"),payload("https://example.invalid/update.exe",&"a".repeat(64),"bad")]{
+   assert!(verify(&envelope(&data,&key),&key.verifying_key().to_bytes()).is_err());
+  }
+ }
+ #[test] fn rejects_tampered_payload(){
+  let key=SigningKey::from_bytes(&[7;32]);
+  let mut value:serde_json::Value=serde_json::from_slice(&envelope(&payload("https://example.invalid/update.exe",&"a".repeat(64),"0.3.0"),&key)).unwrap();
+  value["payload"]=serde_json::Value::String(STANDARD.encode(payload("https://example.invalid/other.exe",&"b".repeat(64),"0.4.0")));
+  assert!(verify(&serde_json::to_vec(&value).unwrap(),&key.verifying_key().to_bytes()).is_err());
+ }
+}
