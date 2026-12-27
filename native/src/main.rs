@@ -9,7 +9,7 @@ use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn load() -> Self {
@@ -106,7 +106,7 @@ impl eframe::App for Cast {
     if ui.button("Full").clicked(){self.full=!self.full;}
     if ui.button("Chiếu").clicked() {
      if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
-      #[cfg(windows)] {self.player=None;}
+      #[cfg(windows)] {self.player=None;self.ppt=None;}
       if let Some(t)=self.preview.clone(){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
       else {
        #[cfg(windows)] if let Some(c)=self.selected.and_then(|i|self.files.get(i)){
@@ -114,16 +114,25 @@ impl eframe::App for Cast {
         if matches!(ext.as_str(),"mp4"|"wmv"|"avi"|"mov"|"m4v"){
          self.player=Some(video::Playback::start(c.path.clone()));self.live=None;self.output_open=true;self.blackout=false;self.test=false;
         }else if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){
-         self.status=match powerpoint::PowerPoint::connect(){Ok(session)=>{let _=session.application(); "Đã kết nối PowerPoint COM; đang phát triển điều khiển slide.".into()},Err(e)=>format!("Không kết nối được PowerPoint: {e}")};
+         self.output_open=false;self.live=None;
+         let result=(||->windows::core::Result<powerpoint::PowerPoint>{let mut session=powerpoint::PowerPoint::connect()?;session.open(&c.path)?;session.run()?;Ok(session)})();
+         match result{Ok(session)=>{self.ppt=Some(session);self.status="PowerPoint đang trình chiếu theo thiết lập màn hình của Office.".into();},Err(e)=>self.status=format!("Lỗi PowerPoint: {e}")}
+
         }else{self.status="Nguồn chưa được hỗ trợ".into();}
        }
       }
      }else{self.status="Hãy chọn màn hình phụ".into();}
     }
-    if ui.button("Kiểm tra").clicked(){self.output_open=true;self.test=true;self.blackout=false;}
+    if ui.button("Kiểm tra").clicked(){#[cfg(windows)] {self.ppt=None;self.player=None;} self.output_open=true;self.test=true;self.blackout=false;}
     if ui.button("Màn đen").clicked(){self.blackout=!self.blackout;}
-    if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;} }
+    if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;self.ppt=None;} }
    });
+   #[cfg(windows)] if let Some(p)=&self.ppt {
+    ui.horizontal(|ui|{
+     if ui.button("Slide trước").clicked(){if let Err(e)=p.previous(){self.status=e.to_string();}}
+     if ui.button("Slide tiếp").clicked(){if let Err(e)=p.next(){self.status=e.to_string();}}
+    });
+   }
    #[cfg(windows)] if let Some(p)=&mut self.player {if ui.button(if p.paused {"Phát"}else{"Tạm dừng"}).clicked(){p.toggle();} ui.horizontal(|ui|{
     let mut pos=p.position;
     let duration=p.duration.max(0.0);
@@ -152,8 +161,8 @@ impl eframe::App for Cast {
     if ctx.input(|i|i.key_pressed(egui::Key::F11)){self.full=!self.full;}
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{paint_output(ui,ui.available_rect_before_wrap(),live.as_ref(),black,test);});
    });
-   if closed {self.output_open=false; #[cfg(windows)] {self.player=None;} }
-  } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
+   if closed {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;} }
+  } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
  }
 }
 #[derive(Clone)]
