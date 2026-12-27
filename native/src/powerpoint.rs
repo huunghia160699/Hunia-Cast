@@ -8,12 +8,13 @@ pub struct PowerPoint {
     application: Option<IDispatch>,
     presentation: Option<IDispatch>,
     view: Option<IDispatch>,
+    window: Option<IDispatch>,
 }
 impl PowerPoint {
     pub fn connect() -> Result<Self> {
         unsafe {
             CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
-            let mut session = Self { application: None, presentation: None, view: None };
+            let mut session = Self { application: None, presentation: None, view: None, window: None };
             let clsid: GUID = CLSIDFromProgID(PCWSTR(windows::core::w!("PowerPoint.Application").as_ptr()))?;
             let application: IDispatch = CoCreateInstance(&clsid, None, CLSCTX_LOCAL_SERVER)?;
             session.application = Some(application);
@@ -36,6 +37,19 @@ impl PowerPoint {
         let settings = object(presentation, "SlideShowSettings", DISPATCH_PROPERTYGET, vec![])?;
         let window = object(&settings, "Run", DISPATCH_METHOD, vec![])?;
         self.view = Some(object(&window, "View", DISPATCH_PROPERTYGET, vec![])?);
+        self.window = Some(window);
+        Ok(())
+    }
+    pub fn place(&self,x:i32,y:i32,w:i32,h:i32)->Result<()> {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos, IsWindow, SWP_NOACTIVATE, SWP_NOZORDER};
+        let error=||windows::core::Error::from_hresult(windows::core::HRESULT(0x80004005u32 as i32));
+        let window=self.window.as_ref().ok_or_else(error)?;
+        let value=invoke(window,"HWND",DISPATCH_PROPERTYGET,vec![])?;
+        let raw=i64::try_from(&value).or_else(|_|i32::try_from(&value).map(i64::from))?;
+        let hwnd=raw as usize as windows_sys::Win32::Foundation::HWND;
+        unsafe {
+            if IsWindow(hwnd)==0 || SetWindowPos(hwnd,std::ptr::null_mut(),x,y,w,h,SWP_NOACTIVATE|SWP_NOZORDER)==0 {return Err(error());}
+        }
         Ok(())
     }
     pub fn next(&self) -> Result<()> { self.command("Next") }
@@ -52,6 +66,7 @@ impl Drop for PowerPoint {
     fn drop(&mut self) {
         let _ = self.command("Exit");
         self.view.take();
+        self.window.take();
         if let Some(p) = self.presentation.take() { let _ = invoke(&p,"Close",DISPATCH_METHOD,vec![]); }
         self.application.take();
         unsafe { CoUninitialize(); }
