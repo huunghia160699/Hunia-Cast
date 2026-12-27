@@ -19,6 +19,8 @@ pub struct Soundboard {
     effects: f32,
     video: f32,
     muted: [bool;4],
+    loop_music:bool,
+    duck:bool,
 }
 
 impl Default for Soundboard {
@@ -28,7 +30,7 @@ impl Default for Soundboard {
                 .into_iter().enumerate().map(|(i, name)| Tag {
                     name: name.into(), path: None, background: i == 3 || i == 4,
                 }).collect(),
-            master: 1.0, music: 0.7, effects: 1.0, video: 1.0, muted:[false;4],
+            master: 1.0, music: 0.7, effects: 1.0, video: 1.0, muted:[false;4],loop_music:false,duck:false,
         }
     }
 }
@@ -94,6 +96,8 @@ impl Soundboard {
         audio.master = self.gain(0,self.master);
         audio.music = self.gain(2,self.music);
         audio.effects = self.gain(3,self.effects);
+        audio.loop_music=self.loop_music;
+        audio.duck=self.duck;
         audio.apply();
     }
 
@@ -142,6 +146,10 @@ impl Soundboard {
                         if ui.button("Dừng hiệu ứng").clicked() { engine.stop(true); }
                     }
                 });
+                ui.horizontal(|ui|{
+                    changed |= ui.checkbox(&mut self.loop_music,"Lặp nhạc nền").on_hover_text("Áp dụng khi bắt đầu phát nhạc").changed();
+                    changed |= ui.checkbox(&mut self.duck,"Giảm nhạc khi phát hiệu ứng").changed();
+                });
                 egui::ScrollArea::vertical().id_salt("soundboard-tags").max_height(92.0).show(ui, |ui| {
                     ui.horizontal_wrapped(|ui| {
                         for (i, tag) in self.tags.iter_mut().enumerate() {
@@ -185,7 +193,7 @@ impl Soundboard {
                 });
             });
         });
-        if let Some(engine) = audio.as_mut() { self.apply(engine); }
+        if let Some(engine) = audio.as_mut() { self.apply(engine); engine.tick_ui(ui.ctx()); }
         match action {
             Some(Action::Play(i)) => self.play(i, audio, status),
             Some(Action::Assign(i)) => {
