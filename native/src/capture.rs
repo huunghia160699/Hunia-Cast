@@ -54,14 +54,14 @@ impl GraphicsCaptureApiHandler for Handler {
   if self.last_frame.is_some_and(|t|t.elapsed()<std::time::Duration::from_millis(FRAME_INTERVAL.load(Ordering::Relaxed))){return Ok(());}
   self.last_frame=Some(std::time::Instant::now());
   let width=frame.width();let height=frame.height();
+  // Avoid GPU readback while the consumer still owns an unread frame.
+  let Ok(mut slot)=self.latest.try_lock() else{return Ok(());};
+  if slot.is_some(){return Ok(());}
+  let Some(expected)=(width as usize).checked_mul(height as usize).and_then(|n|n.checked_mul(4)) else{return Ok(());};
+  if expected==0||expected>128*1024*1024{return Ok(());}
   let mut buffer=frame.buffer()?;
   let bytes=buffer.as_nopadding_buffer()?;
-  if bytes.len()==width as usize*height as usize*4 {
-   if let Ok(mut slot)=self.latest.lock(){
-    if let Some(old)=slot.as_mut(){old.width=width;old.height=height;old.rgba.clear();old.rgba.extend_from_slice(bytes);}
-    else{*slot=Some(CapturedFrame{width,height,rgba:bytes.to_vec()});}
-   }
-  }
+  if bytes.len()==expected {*slot=Some(CapturedFrame{width,height,rgba:bytes.to_vec()});}
   Ok(())
  }
  fn on_closed(&mut self)->Result<(),Self::Error>{self.stop.store(true,Ordering::Relaxed);Ok(())}
