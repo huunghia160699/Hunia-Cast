@@ -1,33 +1,99 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui;
+use serde::{Serialize, Deserialize};
+use std::path::PathBuf;
+#[derive(Clone, Serialize, Deserialize)]
+struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { files: Vec<std::path::PathBuf>, selected: Option<usize>, widescreen: bool }
+struct Cast { files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String }
+impl Cast {
+ fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
+ fn load() -> Self {
+  let files = std::fs::read(Self::state_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+  Self { files, widescreen: true, ..Default::default() }
+ }
+ fn save(&mut self) {
+  let p = Self::state_path();
+  let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+   if let Some(dir) = p.parent() { std::fs::create_dir_all(dir)?; }
+   std::fs::write(&p, serde_json::to_vec_pretty(&self.files)?)?;
+   Ok(())
+  })();
+  if let Err(e) = result { self.status = format!("Không lưu được kịch bản: {e}"); }
+ }
+ fn add(&mut self, paths: Vec<PathBuf>) {
+  for path in paths { if path.is_file() { let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned(); self.files.push(Cue { path, name }); } }
+  if self.selected.is_none() && !self.files.is_empty() { self.selected = Some(0); }
+  self.save();
+ }
+ fn refresh_preview(&mut self, ctx: &egui::Context) {
+  let path = self.selected.and_then(|i| self.files.get(i)).map(|c| c.path.clone());
+  if path == self.preview_path { return; }
+  self.preview_path = path.clone(); self.preview = None;
+  if let Some(path) = path {
+   let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+   if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "webp") {
+    match image::open(&path) {
+     Ok(img) => { let img = img.thumbnail(1024, 1024).to_rgba8(); let size = [img.width() as usize,img.height() as usize]; self.preview = Some(ctx.load_texture("selected-image",egui::ColorImage::from_rgba_unmultiplied(size,img.as_raw()),egui::TextureOptions::LINEAR)); }
+     Err(e) => self.status = format!("Không đọc được ảnh: {e}"),
+    }
+   }
+  }
+ }
+}
 impl eframe::App for Cast {
  fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-  ctx.input(|i| { for f in &i.raw.dropped_files { if let Some(p) = &f.path { self.files.push(p.clone()); } } });
+  let dropped = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>());
+  if !dropped.is_empty() { self.add(dropped); }
+  self.refresh_preview(ctx);
   egui::TopBottomPanel::top("header").show(ctx, |ui| { ui.heading("Hunia Cast · Native Alpha"); });
-  egui::SidePanel::left("sources").exact_width((ctx.available_rect().width() * 0.18).clamp(184.0, 244.0)).resizable(false).show(ctx, |ui| {
+  egui::SidePanel::left("sources").exact_width((ctx.available_rect().width() * 0.18).clamp(184.0,244.0)).resizable(false).show(ctx, |ui| {
    ui.heading("Xem trước");
-   ui.label(self.selected.and_then(|i| self.files.get(i)).map(|p| p.display().to_string()).unwrap_or_else(|| "Chưa chọn nguồn".into()));
-   ui.separator(); ui.heading("Kịch bản sự kiện"); ui.label("Kéo thả tệp vào cửa sổ");
-   egui::ScrollArea::vertical().show(ui, |ui| { for (i,p) in self.files.iter().enumerate() { if ui.selectable_label(self.selected == Some(i), format!("{}. {}", i+1,p.file_name().unwrap_or_default().to_string_lossy())).clicked() { self.selected=Some(i); } } });
-  });
-  let mixer_height = 145.0_f32.min(ctx.available_rect().height() * 0.4);
-  egui::TopBottomPanel::bottom("mixer").exact_height(mixer_height).resizable(false).show(ctx, |ui| {
-   ui.heading("Âm thanh nhanh / Mixer"); ui.label("Đang chuyển đổi engine âm thanh.");
-  });
-  egui::CentralPanel::default().show(ctx, |ui| {
-   ui.horizontal(|ui| {
-    ui.heading("Màn hình trình chiếu");
-    ui.selectable_value(&mut self.widescreen, false, "4:3");
-    ui.selectable_value(&mut self.widescreen, true, "16:9");
+   let w = ui.available_width();
+   let (area,_) = ui.allocate_exact_size(egui::vec2(w,w*9.0/16.0),egui::Sense::hover());
+   ui.painter().rect_filled(area,2.0,egui::Color32::BLACK);
+   if let Some(t) = &self.preview {
+    let size = t.size_vec2(); let scale = (area.width()/size.x).min(area.height()/size.y);
+    ui.painter().image(t.id(),egui::Rect::from_center_size(area.center(),size*scale),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
+   }
+   ui.separator(); ui.heading("Kịch bản sự kiện");
+   ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Tìm kiếm"));
+   if ui.button("+ Thêm tệp").clicked() {
+    if let Some(paths) = rfd::FileDialog::new().pick_files() { self.add(paths); }
+   }
+   let mut action = None;
+   egui::ScrollArea::vertical().max_height((ui.available_height()-120.0).max(40.0)).show(ui, |ui| {
+    for (i,c) in self.files.iter().enumerate() {
+     if !c.name.to_lowercase().contains(&self.query.to_lowercase()) { continue; }
+     let label = format!("{}. {}{}",i+1,c.name,if c.path.exists(){""}else{" (Thiếu tệp)"});
+     if ui.selectable_label(self.selected==Some(i),label).clicked(){self.selected=Some(i);}
+    }
    });
-   let ratio = if self.widescreen { 16.0 / 9.0 } else { 4.0 / 3.0 };
-   let (area, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), (ui.available_height()-30.0).max(0.0)), egui::Sense::hover());
-   let width = area.width().min(area.height() * ratio);
-   let rect = egui::Rect::from_center_size(area.center(), egui::vec2(width, width / ratio));
-   ui.painter().rect_filled(rect, 2.0, egui::Color32::BLACK);
+   if let Some(i) = self.selected.filter(|i| *i < self.files.len()) {
+    ui.separator();
+    if ui.text_edit_singleline(&mut self.files[i].name).changed(){self.save();}
+    ui.horizontal_wrapped(|ui| {
+     if ui.button("Lên").clicked() && i>0 {action=Some(0);}
+     if ui.button("Xuống").clicked() && i+1<self.files.len(){action=Some(1);}
+     if ui.button("Nhân đôi").clicked(){action=Some(2);}
+     if ui.button("Xóa").clicked(){action=Some(3);}
+    });
+    if let Some(a)=action {
+     match a {0=>{self.files.swap(i,i-1);self.selected=Some(i-1);},1=>{self.files.swap(i,i+1);self.selected=Some(i+1);},2=>{let c=self.files[i].clone();self.files.insert(i+1,c);self.selected=Some(i+1);},_=>{self.files.remove(i);self.selected=if self.files.is_empty(){None}else{Some(i.min(self.files.len()-1))};}}
+     self.save();
+    }
+   }
+  });
+  let mixer_height=145.0_f32.min(ctx.available_rect().height()*0.4);
+  egui::TopBottomPanel::bottom("mixer").exact_height(mixer_height).resizable(false).show(ctx,|ui|{ui.heading("Âm thanh nhanh / Mixer");ui.label("Đang chuyển đổi engine âm thanh.");});
+  egui::CentralPanel::default().show(ctx,|ui|{
+   ui.horizontal(|ui|{ui.heading("Màn hình trình chiếu");ui.selectable_value(&mut self.widescreen,false,"4:3");ui.selectable_value(&mut self.widescreen,true,"16:9");});
+   let ratio=if self.widescreen{16.0/9.0}else{4.0/3.0};
+   let (area,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),(ui.available_height()-45.0).max(0.0)),egui::Sense::hover());
+   let width=area.width().min(area.height()*ratio);
+   ui.painter().rect_filled(egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio)),2.0,egui::Color32::BLACK);
    ui.label("Engine trình chiếu chưa được kết nối.");
+   if !self.status.is_empty(){ui.label(&self.status);}
   });
  }
 }
@@ -44,6 +110,6 @@ fn main() -> eframe::Result<()> {
    }
   }
   cc.egui_ctx.set_fonts(fonts);
-  Ok(Box::new(Cast::default()))
+  Ok(Box::new(Cast::load()))
  }))
 }
