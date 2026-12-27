@@ -1,11 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui;
+#[cfg(windows)] mod video;
 use serde::{Serialize, Deserialize};
 use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool }
+struct Cast { files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn load() -> Self {
@@ -48,6 +49,7 @@ impl eframe::App for Cast {
   let dropped = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>());
   if !dropped.is_empty() { self.add(dropped); }
   self.refresh_preview(ctx);
+  #[cfg(windows)] if let Some(player)=&mut self.player { if let Some(frame)=player.poll(ctx){self.live=Some(frame);} }
   egui::TopBottomPanel::top("header").show(ctx, |ui| { ui.heading("Hunia Cast · Native Alpha"); });
   egui::SidePanel::left("sources").exact_width((ctx.available_rect().width() * 0.18).clamp(184.0,244.0)).resizable(false).show(ctx, |ui| {
    ui.heading("Xem trước");
@@ -96,11 +98,25 @@ impl eframe::App for Cast {
    });
    ui.horizontal_wrapped(|ui| {
     if ui.button("Full").clicked(){self.full=!self.full;}
-    if ui.button("Chiếu").clicked() { if let Some(t)=self.preview.clone(){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;} else {self.status="Chọn ảnh để trình chiếu".into();} }
+    if ui.button("Chiếu").clicked() {
+     if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
+      #[cfg(windows)] {self.player=None;}
+      if let Some(t)=self.preview.clone(){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
+      else {
+       #[cfg(windows)] if let Some(c)=self.selected.and_then(|i|self.files.get(i)){
+        let ext=c.path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        if matches!(ext.as_str(),"mp4"|"wmv"|"avi"|"mov"|"m4v"){
+         self.player=Some(video::Playback::start(c.path.clone()));self.live=None;self.output_open=true;self.blackout=false;self.test=false;
+        }else{self.status="Nguồn chưa được hỗ trợ".into();}
+       }
+      }
+     }else{self.status="Hãy chọn màn hình phụ".into();}
+    }
     if ui.button("Kiểm tra").clicked(){self.output_open=true;self.test=true;self.blackout=false;}
     if ui.button("Màn đen").clicked(){self.blackout=!self.blackout;}
-    if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false;}
+    if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;} }
    });
+   #[cfg(windows)] if let Some(p)=&mut self.player {if ui.button(if p.paused {"Phát"}else{"Tạm dừng"}).clicked(){p.toggle();} ui.label(&p.status);}
    let ratio=if self.widescreen{16.0/9.0}else{4.0/3.0};
    let (area,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),(ui.available_height()-45.0).max(0.0)),egui::Sense::hover());
    let width=area.width().min(area.height()*ratio);
@@ -121,8 +137,8 @@ impl eframe::App for Cast {
     if ctx.input(|i|i.key_pressed(egui::Key::F11)){self.full=!self.full;}
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{paint_output(ui,ui.available_rect_before_wrap(),live.as_ref(),black,test);});
    });
-   if closed {self.output_open=false;}
-  } else if self.output_open {self.output_open=false;self.status="Hãy kết nối và chọn màn hình phụ.".into();}
+   if closed {self.output_open=false; #[cfg(windows)] {self.player=None;} }
+  } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
  }
 }
 #[derive(Clone)]
