@@ -101,3 +101,18 @@ pub fn browser_command(handle:usize,command:&str)->Result<(),String>{
  }
  Ok(())
 }
+
+pub fn preview_click(handle:usize,x:f32,y:f32,double:bool)->Result<(),String>{
+ use windows_sys::Win32::{Foundation::{RECT,POINT},UI::WindowsAndMessaging::{IsWindow,GetWindowRect,GetClientRect,PostMessageW,WM_LBUTTONDOWN,WM_LBUTTONUP,WM_LBUTTONDBLCLK},Graphics::Gdi::ScreenToClient};
+ if !x.is_finite()||!y.is_finite()||!(0.0..=1.0).contains(&x)||!(0.0..=1.0).contains(&y){return Err("Ngoài vùng hình ảnh".into());}
+ let hwnd=handle as HWND;
+ unsafe{
+  let mut rect:RECT=std::mem::zeroed();let mut client:RECT=std::mem::zeroed();
+  if IsWindow(hwnd)==0||GetWindowRect(hwnd,&mut rect)==0||GetClientRect(hwnd,&mut client)==0{return Err("Nguồn không còn khả dụng".into());}
+  let mut point=POINT{x:rect.left+((rect.right-rect.left) as f32*x) as i32,y:rect.top+((rect.bottom-rect.top) as f32*y) as i32};
+  if ScreenToClient(hwnd,&mut point)==0||point.x<0||point.y<0||point.x>=client.right||point.y>=client.bottom{return Err("Ngoài vùng nội dung cửa sổ".into());}
+  let lp=((point.x as u16 as u32)|((point.y as u16 as u32)<<16)) as isize;
+  if PostMessageW(hwnd,if double{WM_LBUTTONDBLCLK}else{WM_LBUTTONDOWN},1,lp)==0||PostMessageW(hwnd,WM_LBUTTONUP,0,lp)==0{return Err("Không gửi được thao tác chuột".into());}
+ }
+ Ok(())
+}
