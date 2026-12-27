@@ -17,7 +17,7 @@ struct Scenario {name:String, cues:Vec<Cue>}
 #[derive(Default, Serialize, Deserialize)]
 struct ScenarioBook {active:usize, entries:Vec<Scenario>}
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn library_path()->PathBuf{Self::state_path().with_file_name("library.json")}
@@ -67,9 +67,11 @@ impl Cast {
   let path = self.selected.and_then(|i| self.files.get(i)).map(|c| c.path.clone());
   if path == self.preview_path { return; }
   self.preview_path = path.clone(); self.preview = None;
-  #[cfg(windows)] {self.preview_pdf=None;}
+  #[cfg(windows)] {self.preview_pdf=None;self.preview_video=None;}
   if let Some(path) = path {
    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+   if let Some((_,texture))=self.thumbnail_cache.iter().find(|(p,_)|p==&path){self.preview=Some(texture.clone());return;}
+   #[cfg(windows)] if matches!(ext.as_str(),"mp4"|"wmv"|"avi"|"mov"|"m4v"){self.preview_video=Some(video::Thumbnail::start(path.clone()));}
    #[cfg(windows)] if ext=="pdf"{self.preview_pdf=Some(pdf::Pdf::render(path.clone(),0));}
    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "webp") {
     match image::open(&path) {
@@ -88,6 +90,14 @@ impl eframe::App for Cast {
   #[cfg(windows)] if let Some(job)=&self.preview_pdf{
    ctx.request_repaint_after(std::time::Duration::from_millis(30));
    if let Some(result)=job.poll(){self.preview_pdf=None;if let Ok(page)=result{self.preview=Some(ctx.load_texture("pdf-preview",page.image,egui::TextureOptions::LINEAR));}}
+  }
+  #[cfg(windows)] if let Some(job)=&self.preview_video{
+   ctx.request_repaint_after(std::time::Duration::from_millis(30));
+   if let Some(result)=job.poll(){self.preview_video=None;if let Some(image)=result{
+    let texture=ctx.load_texture("video-thumbnail",image,egui::TextureOptions::LINEAR);
+    if let Some(path)=self.preview_path.clone(){if self.thumbnail_cache.len()>=24{self.thumbnail_cache.remove(0);}self.thumbnail_cache.push((path,texture.clone()));}
+    self.preview=Some(texture);
+   }}
   }
   self.soundboard.shortcuts(ctx, &mut self.audio, &mut self.status);
   #[cfg(windows)] if let Some(player)=&mut self.player { player.set_volume(self.soundboard.video_gain()); if let Some(frame)=player.poll(ctx){self.live=Some(frame);} }
