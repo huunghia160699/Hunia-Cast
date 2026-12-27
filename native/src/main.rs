@@ -10,7 +10,7 @@ use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn load() -> Self {
@@ -55,6 +55,15 @@ impl eframe::App for Cast {
   self.refresh_preview(ctx);
   self.soundboard.shortcuts(ctx, &mut self.audio, &mut self.status);
   #[cfg(windows)] if let Some(player)=&mut self.player { player.set_volume(self.soundboard.video_gain()); if let Some(frame)=player.poll(ctx){self.live=Some(frame);} }
+  #[cfg(windows)] if let Some(cap)=&self.capture {
+   ctx.request_repaint_after(std::time::Duration::from_millis(16));
+   if let Some(frame)=cap.take_frame(){
+    let image=egui::ColorImage::from_rgba_unmultiplied([frame.width as usize,frame.height as usize],&frame.rgba);
+    if let Some(t)=&mut self.capture_texture{t.set(image,egui::TextureOptions::LINEAR);}else{self.capture_texture=Some(ctx.load_texture("window-capture",image,egui::TextureOptions::LINEAR));}
+    self.live=self.capture_texture.clone();
+   }
+   if cap.ended(){self.status=cap.error().unwrap_or_else(||"Nguồn cửa sổ đã đóng".into());self.capture=None;self.capture_texture=None;self.live=None;self.output_open=false;}
+  }
   egui::TopBottomPanel::top("header").show(ctx, |ui| { ui.heading("Hunia Cast · Native Alpha"); });
   egui::SidePanel::left("sources").exact_width((ctx.available_rect().width() * 0.18).clamp(184.0,244.0)).resizable(false).show(ctx, |ui| {
    ui.heading("Xem trước");
@@ -75,7 +84,7 @@ impl eframe::App for Cast {
        ui.selectable_value(&mut self.selected_window,Some(w.handle),label);
       }
      });
-     if self.selected_window.is_some(){ui.label("Đã chọn nguồn cửa sổ; engine thu hình đang phát triển.");}
+     if self.selected_window.is_some(){ui.label("Nhấn Chiếu để trình chiếu cửa sổ.");if ui.button("Bỏ chọn cửa sổ").clicked(){self.selected_window=None;}}
     }
    }
    ui.separator(); ui.heading("Kịch bản sự kiện");
@@ -88,7 +97,7 @@ impl eframe::App for Cast {
     for (i,c) in self.files.iter().enumerate() {
      if !c.name.to_lowercase().contains(&self.query.to_lowercase()) { continue; }
      let label = format!("{}. {}{}",i+1,c.name,if c.path.exists(){""}else{" (Thiếu tệp)"});
-     if ui.selectable_label(self.selected==Some(i),label).clicked(){self.selected=Some(i);}
+     if ui.selectable_label(self.selected==Some(i),label).clicked(){self.selected=Some(i);#[cfg(windows)] {self.selected_window=None;}}
     }
    });
    if let Some(i) = self.selected.filter(|i| *i < self.files.len()) {
@@ -120,7 +129,13 @@ impl eframe::App for Cast {
     if ui.button("Full").clicked(){self.full=!self.full;}
     if ui.button("Chiếu").clicked() {
      if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
-      #[cfg(windows)] {self.player=None;self.ppt=None;}
+      #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;}
+      #[cfg(windows)] if let Some(handle)=self.selected_window {
+       if let Some(source)=self.windows.iter().find(|w|w.handle==handle){
+        self.capture=Some(capture::Capture::start(source.title.clone()));self.live=None;self.output_open=true;self.blackout=false;self.test=false;self.status="Đang kết nối nguồn cửa sổ".into();
+       }
+       return;
+      }
       if let Some(t)=self.preview.clone(){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
       else {
        #[cfg(windows)] if let Some(c)=self.selected.and_then(|i|self.files.get(i)){
@@ -137,9 +152,9 @@ impl eframe::App for Cast {
       }
      }else{self.status="Hãy chọn màn hình phụ".into();}
     }
-    if ui.button("Kiểm tra").clicked(){#[cfg(windows)] {self.ppt=None;self.player=None;} self.output_open=true;self.test=true;self.blackout=false;}
+    if ui.button("Kiểm tra").clicked(){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.capture_texture=None;} self.output_open=true;self.test=true;self.blackout=false;}
     if ui.button("Màn đen").clicked(){self.blackout=!self.blackout;}
-    if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;self.ppt=None;} }
+    if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;} }
    });
    #[cfg(windows)] if let Some(p)=&self.ppt {
     ui.horizontal(|ui|{
@@ -175,8 +190,8 @@ impl eframe::App for Cast {
     if ctx.input(|i|i.key_pressed(egui::Key::F11)){self.full=!self.full;}
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{paint_output(ui,ui.available_rect_before_wrap(),live.as_ref(),black,test);});
    });
-   if closed {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;} }
-  } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
+   if closed {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;} }
+  } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
  }
 }
 #[derive(Clone)]
