@@ -115,8 +115,8 @@ impl eframe::App for Cast {
          self.player=Some(video::Playback::start(c.path.clone()));self.live=None;self.output_open=true;self.blackout=false;self.test=false;
         }else if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){
          self.output_open=false;self.live=None;
-         let result=(||->windows::core::Result<powerpoint::PowerPoint>{let mut session=powerpoint::PowerPoint::connect()?;session.open(&c.path)?;session.run()?;Ok(session)})();
-         match result{Ok(session)=>{self.ppt=Some(session);self.status="PowerPoint đang trình chiếu theo thiết lập màn hình của Office.".into();},Err(e)=>self.status=format!("Lỗi PowerPoint: {e}")}
+         let result=(||->windows::core::Result<powerpoint::PowerPoint>{let mut session=powerpoint::PowerPoint::connect()?;session.open(&c.path)?;session.run()?;let monitor=&self.monitors[self.monitor];session.place(monitor.x,monitor.y,monitor.w,monitor.h)?;Ok(session)})();
+         match result{Ok(session)=>{self.ppt=Some(session);self.status="PowerPoint đã gửi yêu cầu định vị trên màn hình phụ.".into();},Err(e)=>self.status=format!("Lỗi PowerPoint: {e}")}
 
         }else{self.status="Nguồn chưa được hỗ trợ".into();}
        }
@@ -166,7 +166,7 @@ impl eframe::App for Cast {
  }
 }
 #[derive(Clone)]
-struct Monitor { x:i32,y:i32,primary:bool,label:String }
+struct Monitor { x:i32,y:i32,w:i32,h:i32,primary:bool,label:String }
 #[cfg(windows)]
 fn monitors()->Vec<Monitor>{
  use windows_sys::Win32::{Foundation::{RECT,LPARAM,BOOL},Graphics::Gdi::{EnumDisplayMonitors,GetMonitorInfoW,HMONITOR,HDC,MONITORINFO}};
@@ -175,7 +175,7 @@ fn monitors()->Vec<Monitor>{
   let mut info:MONITORINFO=std::mem::zeroed();info.cbSize=std::mem::size_of::<MONITORINFO>() as u32;
   if GetMonitorInfoW(h,&mut info)!=0 {
    let r=info.rcMonitor;let primary=info.dwFlags&1!=0;
-   list.push(Monitor{x:r.left,y:r.top,primary,label:format!("Màn hình {} · {}×{}{}",list.len()+1,r.right-r.left,r.bottom-r.top,if primary{" (Chính)"}else{""})});
+   list.push(Monitor{x:r.left,y:r.top,w:r.right-r.left,h:r.bottom-r.top,primary,label:format!("Màn hình {} · {}×{}{}",list.len()+1,r.right-r.left,r.bottom-r.top,if primary{" (Chính)"}else{""})});
   }
   1
  }
