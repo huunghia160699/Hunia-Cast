@@ -52,7 +52,7 @@ impl eframe::App for Cast {
   if !dropped.is_empty() { self.add(dropped); }
   self.refresh_preview(ctx);
   self.soundboard.shortcuts(ctx, &mut self.audio, &mut self.status);
-  #[cfg(windows)] if let Some(player)=&mut self.player { if let Some(frame)=player.poll(ctx){self.live=Some(frame);} }
+  #[cfg(windows)] if let Some(player)=&mut self.player { player.set_volume(self.soundboard.video_gain()); if let Some(frame)=player.poll(ctx){self.live=Some(frame);} }
   egui::TopBottomPanel::top("header").show(ctx, |ui| { ui.heading("Hunia Cast · Native Alpha"); });
   egui::SidePanel::left("sources").exact_width((ctx.available_rect().width() * 0.18).clamp(184.0,244.0)).resizable(false).show(ctx, |ui| {
    ui.heading("Xem trước");
