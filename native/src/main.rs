@@ -1,5 +1,5 @@
-mod updater;
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod updater;
 use eframe::egui;
 mod audio;
 mod soundboard;
@@ -22,7 +22,7 @@ enum FitMode{#[default] Fit,Fill,Stretch}
 #[derive(Clone,Copy,Default,PartialEq,Eq,Serialize,Deserialize)]
 enum Transition{#[default] Cut,Fade,Dissolve}
 #[derive(Default)]
-struct Cast { update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
 struct Preferences{audio_device:Option<String>,capture_fps:u32,transition_ms:u32,widescreen:bool,fit:FitMode,transition:Transition,full:bool,display:Option<(i32,i32,i32,i32)>}
@@ -275,6 +275,31 @@ impl eframe::App for Cast {
     if cfg!(debug_assertions){ui.label("DEV · Cập nhật qua GitHub/CMD");}
     else if ui.add_enabled(self.update_check.is_none(),egui::Button::new("Kiểm tra cập nhật")).clicked(){self.update_check=Some(updater::check());self.update_status="Đang kiểm tra…".into();}
     ui.label(&self.update_status);
+    let active=self.output_open||self.awaiting_frame;
+    #[cfg(windows)] let active=active||self.ppt.is_some();
+    if !cfg!(debug_assertions){
+     if ui.add_enabled(!active&&self.update_download.is_none()&&self.update_ready.is_none()&&self.update_check.is_none(),egui::Button::new("Tải bản cập nhật")).clicked(){self.update_download=Some(updater::download());self.update_progress=(0,None);self.update_status="Đang tải…".into();}
+     if self.update_download.is_some(){
+      let (done,total)=self.update_progress;
+      if let Some(total)=total.filter(|n|*n>0){ui.add(egui::ProgressBar::new((done as f32/total as f32).clamp(0.0,1.0)).show_percentage());}
+      ui.label(format!("{:.2} MB",done as f64/1048576.0));
+      if ui.button("Hủy tải").clicked(){self.update_download=None;self.update_status="Đã hủy tải".into();}
+     }
+     if let Some(rx)=&self.update_download{
+      ctx.request_repaint_after(std::time::Duration::from_millis(200));
+      match rx.try_recv(){
+       Ok(updater::DownloadEvent::Progress(n,total))=>self.update_progress=(n,total),
+       Ok(updater::DownloadEvent::Ready(path))=>{self.update_ready=Some(path);self.update_download=None;self.update_status="Đã xác minh SHA-256. Sẵn sàng cài đặt.".into();},
+       Ok(updater::DownloadEvent::Error(e))=>{self.update_download=None;self.update_status=format!("Lỗi tải: {e}");},
+       Err(std::sync::mpsc::TryRecvError::Disconnected)=>{self.update_download=None;self.update_status="Tải bị gián đoạn".into();},_=>{}
+      }
+     }
+     if self.update_ready.is_some(){
+      if ui.button("Xóa bản tải").clicked(){self.update_ready=None;self.update_status.clear();}
+      if active{ui.label("Dừng trình chiếu trước khi cài đặt.");}
+      else{ui.label("Bản tải đã xác minh. Chờ tích hợp bộ cài Native.");}
+     }
+    }
     if let Some(rx)=&self.update_check{ctx.request_repaint_after(std::time::Duration::from_millis(200));match rx.try_recv(){Ok(result)=>{self.update_status=result.unwrap_or_else(|e|format!("Lỗi cập nhật: {e}"));self.update_check=None;},Err(std::sync::mpsc::TryRecvError::Disconnected)=>{self.update_status="Kiểm tra bị gián đoạn".into();self.update_check=None;},_=>{}}}
 
     let mut device=self.audio_device.clone();
