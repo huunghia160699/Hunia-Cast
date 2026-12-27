@@ -35,7 +35,7 @@ impl VideoReader {
   }
  }
  pub fn seek(&self, timestamp:i64)->Result<()> {
-  unsafe { if let Some(reader)=&self.reader { let value=windows::Win32::System::Com::StructuredStorage::PROPVARIANT::from(timestamp); reader.SetCurrentPosition(&windows::core::GUID::zeroed(),&value)?; } } Ok(())
+  unsafe { if let Some(reader)=&self.reader { let value=windows::core::PROPVARIANT::from(timestamp); reader.SetCurrentPosition(&windows::core::GUID::zeroed(),&value)?; } } Ok(())
  }
  pub fn read(&self)->Result<Option<(i64,Vec<u8>)>>{
   unsafe{
