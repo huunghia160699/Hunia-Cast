@@ -84,7 +84,7 @@ impl VideoAudio {
    let rate=current.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)?;
    if channels==0 || rate==0 || current.GetUINT32(&MF_MT_AUDIO_BITS_PER_SAMPLE)?!=16 {return Err(windows::core::Error::from_hresult(windows::core::HRESULT(0x80004005u32 as i32)));}
    let err=|_:String| windows::core::Error::from_hresult(windows::core::HRESULT(0x80004005u32 as i32));
-   let (output,handle)=rodio::OutputStream::try_default().map_err(|e|err(e.to_string()))?;
+   let (output,handle)=crate::audio::output_stream().map_err(err)?;
    let sink=rodio::Sink::try_new(&handle).map_err(|e|err(e.to_string()))?;
    sink.pause();
    Ok(Self{reader,_stream:output,handle,sink,channels,rate,ended:false})
