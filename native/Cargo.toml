@@ -1,0 +1,11 @@
+[package]
+name = "hunia-cast-native"
+version = "0.2.0-alpha.1"
+edition = "2021"
+
+[dependencies]
+eframe = "0.31"
+
+[profile.release]
+lto = "thin"
+strip = true
