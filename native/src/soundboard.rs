@@ -17,6 +17,7 @@ pub struct Soundboard {
     master: f32,
     music: f32,
     effects: f32,
+    video: f32,
 }
 
 impl Default for Soundboard {
@@ -26,7 +27,7 @@ impl Default for Soundboard {
                 .into_iter().enumerate().map(|(i, name)| Tag {
                     name: name.into(), path: None, background: i == 3 || i == 4,
                 }).collect(),
-            master: 1.0, music: 0.7, effects: 1.0,
+            master: 1.0, music: 0.7, effects: 1.0, video: 1.0,
         }
     }
 }
@@ -65,6 +66,7 @@ fn import_audio(path: &Path) -> io::Result<PathBuf> {
 enum Action { Play(usize), Assign(usize), Clear(usize), Delete(usize), Add }
 
 impl Soundboard {
+    pub fn video_gain(&self)->f32 { self.master * self.video }
     pub fn load() -> Self {
         fs::read(config_path()).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
     }
@@ -171,7 +173,7 @@ impl Soundboard {
                 ui.strong("Mixer");
                 ui.spacing_mut().slider_width = 92.0;
                 egui::Grid::new("soundboard-mixer").spacing([5.0,4.0]).show(ui, |ui| {
-                    for (name, volume) in [("Tổng", &mut self.master), ("Nhạc nền", &mut self.music), ("Hiệu ứng", &mut self.effects)] {
+                    for (name, volume) in [("Tổng", &mut self.master), ("Video", &mut self.video), ("Nhạc nền", &mut self.music), ("Hiệu ứng", &mut self.effects)] {
                         ui.label(name);
                         changed |= ui.add(egui::Slider::new(volume,0.0..=1.0).show_value(false)).changed();
                         ui.label(format!("{:.0}%", *volume * 100.0));
