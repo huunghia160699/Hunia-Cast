@@ -1,12 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui;
+mod audio;
 #[cfg(windows)] mod video;
 use serde::{Serialize, Deserialize};
 use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback> }
+struct Cast { audio: Option<audio::Audio>, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn load() -> Self {
@@ -89,7 +90,28 @@ impl eframe::App for Cast {
    }
   });
   let mixer_height=145.0_f32.min(ctx.available_rect().height()*0.4);
-  egui::TopBottomPanel::bottom("mixer").exact_height(mixer_height).resizable(false).show(ctx,|ui|{ui.heading("Âm thanh nhanh / Mixer");ui.label("Đang chuyển đổi engine âm thanh.");});
+  egui::TopBottomPanel::bottom("mixer").exact_height(mixer_height).resizable(false).show(ctx,|ui|{ui.heading("Âm thanh nhanh / Mixer");
+   ui.horizontal_wrapped(|ui|{
+    for (label,quick) in [("Nhạc nền",false),("Âm thanh nhanh",true)] {
+     if ui.button(label).clicked(){
+      if let Some(path)=rfd::FileDialog::new().add_filter("Audio",&["mp3","wav","ogg","flac"]).pick_file(){
+       if self.audio.is_none(){match audio::Audio::new(){Ok(a)=>self.audio=Some(a),Err(e)=>self.status=e}}
+       if let Some(a)=&mut self.audio{if let Err(e)=a.play(&path,quick){self.status=e;}}
+      }
+     }
+    }
+    if let Some(a)=&mut self.audio{
+     if ui.button("Phát / Tạm dừng nhạc").clicked(){a.toggle_music();}
+     if ui.button("Dừng nhạc").clicked(){a.stop(false);}
+     if ui.button("Dừng âm thanh nhanh").clicked(){a.stop(true);}
+    }
+   });
+   if let Some(a)=&mut self.audio{
+    ui.horizontal(|ui|{ui.label("Master");ui.add(egui::Slider::new(&mut a.master,0.0..=1.0));});
+    ui.horizontal(|ui|{ui.label("Nhạc nền");ui.add(egui::Slider::new(&mut a.music,0.0..=1.0));});
+    ui.horizontal(|ui|{ui.label("Âm thanh nhanh");ui.add(egui::Slider::new(&mut a.effects,0.0..=1.0));});
+    a.apply();
+   }else{ui.label("Chọn tệp âm thanh để khởi tạo Mixer.");}});
   egui::CentralPanel::default().show(ctx,|ui|{
    ui.horizontal(|ui|{ui.heading("Màn hình trình chiếu");ui.selectable_value(&mut self.widescreen,false,"4:3");ui.selectable_value(&mut self.widescreen,true,"16:9");});
    ui.horizontal(|ui| {
