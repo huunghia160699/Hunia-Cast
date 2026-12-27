@@ -17,7 +17,7 @@ struct Scenario {name:String, cues:Vec<Cue>}
 #[derive(Default, Serialize, Deserialize)]
 struct ScenarioBook {active:usize, entries:Vec<Scenario>}
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn library_path()->PathBuf{Self::state_path().with_file_name("library.json")}
@@ -67,11 +67,12 @@ impl Cast {
   let path = self.selected.and_then(|i| self.files.get(i)).map(|c| c.path.clone());
   if path == self.preview_path { return; }
   self.preview_path = path.clone(); self.preview = None;
-  #[cfg(windows)] {self.preview_pdf=None;self.preview_video=None;}
+  #[cfg(windows)] {self.preview_pdf=None;self.preview_video=None;self.preview_ppt=None;}
   if let Some(path) = path {
    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
    if let Some((_,texture))=self.thumbnail_cache.iter().find(|(p,_)|p==&path){self.preview=Some(texture.clone());return;}
    #[cfg(windows)] if matches!(ext.as_str(),"mp4"|"wmv"|"avi"|"mov"|"m4v"){self.preview_video=Some(video::Thumbnail::start(path.clone()));}
+   #[cfg(windows)] if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){self.preview_ppt=Some(powerpoint::Thumbnail::start(path.clone()));}
    #[cfg(windows)] if ext=="pdf"{self.preview_pdf=Some(pdf::Pdf::render(path.clone(),0));}
    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "webp") {
     match image::open(&path) {
@@ -99,6 +100,27 @@ impl eframe::App for Cast {
     self.preview=Some(texture);
    }}
   }
+  #[cfg(windows)] if let Some(job)=&self.preview_ppt{
+   ctx.request_repaint_after(std::time::Duration::from_millis(50));
+   if let Some(result)=job.poll(){self.preview_ppt=None;if let Some(image)=result{self.preview=Some(ctx.load_texture("ppt-preview",image,egui::TextureOptions::LINEAR));}}
+  }
+  #[cfg(windows)] {
+   if self.preview_handle!=self.selected_window{
+    self.preview_handle=self.selected_window;self.preview_capture=None;self.window_preview_texture=None;
+    if let Some(source)=self.windows.iter().find(|w|Some(w.handle)==self.selected_window){self.preview_capture=Some(capture::Capture::start(source.title.clone()));}
+   }
+   if let Some(cap)=&self.preview_capture{
+    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+    if let Some(frame)=cap.take_frame(){
+     if let Some(img)=image::RgbaImage::from_raw(frame.width,frame.height,frame.rgba){
+      let img=image::DynamicImage::ImageRgba8(img).thumbnail(640,480).to_rgba8();
+      let pixels=egui::ColorImage::from_rgba_unmultiplied([img.width() as usize,img.height() as usize],img.as_raw());
+      if let Some(t)=&mut self.window_preview_texture{t.set(pixels,egui::TextureOptions::LINEAR);}else{self.window_preview_texture=Some(ctx.load_texture("window-preview",pixels,egui::TextureOptions::LINEAR));}
+     }
+    }
+    if cap.ended(){self.preview_capture=None;}
+   }
+  }
   self.soundboard.shortcuts(ctx, &mut self.audio, &mut self.status);
   #[cfg(windows)] if let Some(player)=&mut self.player { player.set_volume(self.soundboard.video_gain()); if let Some(frame)=player.poll(ctx){self.live=Some(frame);} }
   #[cfg(windows)] if let Some(cap)=&self.capture {
@@ -124,7 +146,7 @@ impl eframe::App for Cast {
    let (area,_) = ui.allocate_exact_size(egui::vec2(w,w/if self.widescreen{16.0/9.0}else{4.0/3.0}),egui::Sense::hover());
    ui.painter().rect_filled(area,2.0,egui::Color32::BLACK);
    let mut selected_preview=self.preview.as_ref();
-   #[cfg(windows)] if self.selected_window.is_some(){selected_preview=self.capture_texture.as_ref();}
+   #[cfg(windows)] if self.selected_window.is_some(){selected_preview=self.window_preview_texture.as_ref();}
    if let Some(t) = selected_preview {
     let size = t.size_vec2(); let scale = (area.width()/size.x).min(area.height()/size.y);
     ui.painter().image(t.id(),egui::Rect::from_center_size(area.center(),size*scale),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
