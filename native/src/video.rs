@@ -14,10 +14,11 @@ impl VideoReader {
    let mut video=Self{reader:None,width:0,height:0,duration:0};
    let attributes= {
     let mut a=None;
-    MFCreateAttributes(&mut a,1)?;
+    MFCreateAttributes(&mut a,2)?;
     a.unwrap()
    };
    attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,1)?;
+   attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS,1)?;
    let reader=MFCreateSourceReaderFromURL(&HSTRING::from(path.to_string_lossy().as_ref()),&attributes)?;
    reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32,false)?;
    let stream=MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
@@ -123,7 +124,7 @@ pub struct Playback {
 }
 impl Playback {
  pub fn start(path:std::path::PathBuf)->Self{
-  let (tx,rx)=mpsc::sync_channel(2);
+  let (tx,rx)=mpsc::sync_channel(1);
   let stop=Arc::new(AtomicBool::new(false));let pause=Arc::new(AtomicBool::new(false));
   let s=stop.clone();let p=pause.clone();let seek=Arc::new(std::sync::atomic::AtomicI64::new(-1));let target=seek.clone();
   let repeat=Arc::new(AtomicBool::new(false));let looping=repeat.clone();
@@ -168,7 +169,9 @@ impl Playback {
       if Instant::now()>=deadline{break;}
       std::thread::sleep(Duration::from_millis(2));
      }
+     if s.load(Ordering::Relaxed){break;}
      if target.load(Ordering::Relaxed)>=0{continue;}
+     if !p.load(Ordering::Relaxed)&&Instant::now().saturating_duration_since(deadline)>Duration::from_millis(100){continue;}
      let w=reader.width as usize;let h=reader.height as usize;
      if w==0||h==0||bytes.len()!=w*h*4{continue;}
      let stride=w*4;
@@ -189,8 +192,8 @@ impl Playback {
  pub fn replay(&mut self){self.ended=false;self.seek_to(0.0);self.paused=false;self.pause.store(false,Ordering::Relaxed);self.status="Đang phát video".into();}
  pub fn toggle(&mut self){if self.ended{self.replay();return;}self.paused=!self.paused;self.pause.store(self.paused,Ordering::Relaxed);}
  pub fn poll(&mut self,ctx:&egui::Context)->Option<egui::TextureHandle>{
-  ctx.request_repaint_after(Duration::from_millis(10));
   if self.ended{return None;}
+  ctx.request_repaint_after(Duration::from_millis(if self.paused{50}else{10}));
   match self.rx.try_recv(){
    Ok(Event::AudioUnavailable)=>{self.status="Video không có âm thanh hoặc không mở được kênh tiếng".into();None},
    Ok(Event::Duration(d))=>{self.duration=d as f64/10_000_000.0;None},
@@ -200,7 +203,7 @@ impl Playback {
     self.texture.clone()
    },
    Ok(Event::End)=>{self.ended=true;self.paused=true;self.status="Video đã kết thúc".into();None},
-   Ok(Event::Error(e))=>{self.status=format!("Lỗi video: {e}");None},
+   Ok(Event::Error(e))=>{self.ended=true;self.paused=true;self.status=format!("Lỗi video: {e}");None},
    _=>None
   }
  }
