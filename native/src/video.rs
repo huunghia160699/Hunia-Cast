@@ -194,3 +194,31 @@ impl Playback {
  }
 }
 impl Drop for Playback{fn drop(&mut self){self.stop.store(true,Ordering::Relaxed);}}
+
+pub struct Thumbnail {rx:mpsc::Receiver<Option<egui::ColorImage>>,cancel:Arc<AtomicBool>}
+impl Thumbnail {
+ pub fn start(path:std::path::PathBuf)->Self{
+  let (tx,rx)=mpsc::sync_channel(1);let cancel=Arc::new(AtomicBool::new(false));let stop=cancel.clone();
+  std::thread::spawn(move||{
+   let result=(||->Option<egui::ColorImage>{
+    if stop.load(Ordering::Relaxed){return None;}
+    let reader=VideoReader::open(&path).ok()?;
+    for _ in 0..30{
+     if stop.load(Ordering::Relaxed){return None;}
+     let (_,bytes)=reader.read().ok()??;
+     let w=reader.width as usize;let h=reader.height as usize;
+     if w==0||h==0||w.checked_mul(h)?.checked_mul(4)?!=bytes.len(){continue;}
+     let mut rgba=Vec::with_capacity(bytes.len());
+     for row in bytes.chunks_exact(w*4).rev(){for px in row.chunks_exact(4){rgba.extend_from_slice(&[px[2],px[1],px[0],255]);}}
+     let img=image::RgbaImage::from_raw(w as u32,h as u32,rgba)?;
+     let img=image::DynamicImage::ImageRgba8(img).thumbnail(640,360).to_rgba8();
+     return Some(egui::ColorImage::from_rgba_unmultiplied([img.width() as usize,img.height() as usize],img.as_raw()));
+    }
+    None
+   })();
+   let _=tx.send(result);
+  });Self{rx,cancel}
+ }
+ pub fn poll(&self)->Option<Option<egui::ColorImage>>{match self.rx.try_recv(){Ok(v)=>Some(v),Err(mpsc::TryRecvError::Disconnected)=>Some(None),_=>None}}
+}
+impl Drop for Thumbnail{fn drop(&mut self){self.cancel.store(true,Ordering::Relaxed);}}
