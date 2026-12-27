@@ -18,6 +18,7 @@ pub struct Soundboard {
     music: f32,
     effects: f32,
     video: f32,
+    muted: [bool;4],
 }
 
 impl Default for Soundboard {
@@ -27,7 +28,7 @@ impl Default for Soundboard {
                 .into_iter().enumerate().map(|(i, name)| Tag {
                     name: name.into(), path: None, background: i == 3 || i == 4,
                 }).collect(),
-            master: 1.0, music: 0.7, effects: 1.0, video: 1.0,
+            master: 1.0, music: 0.7, effects: 1.0, video: 1.0, muted:[false;4],
         }
     }
 }
@@ -66,7 +67,8 @@ fn import_audio(path: &Path) -> io::Result<PathBuf> {
 enum Action { Play(usize), Assign(usize), Clear(usize), Delete(usize), Add }
 
 impl Soundboard {
-    pub fn video_gain(&self)->f32 { self.master * self.video }
+    pub fn video_gain(&self)->f32 { self.gain(0,self.master)*self.gain(1,self.video) }
+    fn gain(&self,index:usize,value:f32)->f32{if self.muted[index]{0.0}else{value.clamp(0.0,1.0)}}
     pub fn load() -> Self {
         fs::read(config_path()).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
     }
@@ -89,9 +91,9 @@ impl Soundboard {
     }
 
     fn apply(&self, audio: &mut Audio) {
-        audio.master = self.master;
-        audio.music = self.music;
-        audio.effects = self.effects;
+        audio.master = self.gain(0,self.master);
+        audio.music = self.gain(2,self.music);
+        audio.effects = self.gain(3,self.effects);
         audio.apply();
     }
 
@@ -126,7 +128,7 @@ impl Soundboard {
     pub fn show(&mut self, ui: &mut egui::Ui, audio: &mut Option<Audio>, status: &mut String) {
         let mut action = None;
         let mut changed = false;
-        let mixer_width = 200.0;
+        let mixer_width = (ui.available_width()*0.35).clamp(280.0,430.0);
         let board_width = (ui.available_width() - mixer_width - 24.0).max(100.0);
         ui.horizontal_top(|ui| {
             ui.allocate_ui_with_layout(egui::vec2(board_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -171,10 +173,11 @@ impl Soundboard {
             ui.separator();
             ui.allocate_ui_with_layout(egui::vec2(mixer_width,0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
                 ui.strong("Mixer");
-                ui.spacing_mut().slider_width = 92.0;
+                ui.spacing_mut().slider_width = (mixer_width-145.0).max(80.0);
                 egui::Grid::new("soundboard-mixer").spacing([5.0,4.0]).show(ui, |ui| {
-                    for (name, volume) in [("Tổng", &mut self.master), ("Video", &mut self.video), ("Nhạc nền", &mut self.music), ("Hiệu ứng", &mut self.effects)] {
+                    for (i,(name, volume)) in [("Tổng", &mut self.master), ("Video", &mut self.video), ("Nhạc nền", &mut self.music), ("Hiệu ứng", &mut self.effects)].into_iter().enumerate() {
                         ui.label(name);
+                        if ui.selectable_label(self.muted[i],if self.muted[i]{"M"}else{"♪"}).on_hover_text("Bật/tắt tiếng").clicked(){self.muted[i]=!self.muted[i];changed=true;}
                         changed |= ui.add(egui::Slider::new(volume,0.0..=1.0).show_value(false)).changed();
                         ui.label(format!("{:.0}%", *volume * 100.0));
                         ui.end_row();
@@ -216,6 +219,14 @@ mod tests {
         assert!(board.tags[3].background);
         assert!(!board.tags[1].background);
         assert!(board.tags.iter().all(|tag| tag.path.is_none()));
+    }
+
+    #[test]
+    fn mute_preserves_volume_and_master_controls_video(){
+        let mut board=Soundboard::default();board.video=0.5;
+        board.muted[1]=true;assert_eq!(board.video_gain(),0.0);
+        board.muted[1]=false;assert_eq!(board.video_gain(),0.5);
+        board.muted[0]=true;assert_eq!(board.video_gain(),0.0);
     }
 
     #[test]
