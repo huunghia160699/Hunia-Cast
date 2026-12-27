@@ -1,3 +1,19 @@
+use rodio::cpal::traits::{HostTrait,DeviceTrait};
+static DEVICE:std::sync::Mutex<Option<String>>=std::sync::Mutex::new(None);
+pub fn devices()->Vec<String>{
+ rodio::cpal::default_host().output_devices().map(|items|items.filter_map(|d|d.name().ok()).collect()).unwrap_or_default()
+}
+pub fn set_device(name:Option<String>){if let Ok(mut d)=DEVICE.lock(){*d=name;}}
+pub fn output_stream()->Result<(rodio::OutputStream,rodio::OutputStreamHandle),String>{
+ let selected=DEVICE.lock().ok().and_then(|d|d.clone());
+ if let Some(name)=selected{
+  let host=rodio::cpal::default_host();
+  if let Ok(mut devices)=host.output_devices(){if let Some(device)=devices.find(|d|d.name().ok().as_deref()==Some(name.as_str())){
+   if let Ok(stream)=rodio::OutputStream::try_from_device(&device){return Ok(stream);}
+  }}
+ }
+ rodio::OutputStream::try_default().map_err(|e|e.to_string())
+}
 use rodio::{Decoder,OutputStream,OutputStreamHandle,Sink,Source};
 use std::{path::Path,io::BufReader,fs::File,time::{Instant,Duration}};
 struct Track{sink:Sink,gain:f32}
@@ -9,7 +25,7 @@ pub struct Audio {
 }
 impl Audio {
  pub fn new()->Result<Self,String>{
-  let (stream,handle)=OutputStream::try_default().map_err(|e|e.to_string())?;
+  let (stream,handle)=output_stream()?;
   Ok(Self{_stream:stream,handle,background:None,quick:None,outgoing:None,master:1.0,music:0.7,effects:1.0,loop_music:false,duck:false,tick:Instant::now(),duck_gain:1.0})
  }
  pub fn play(&mut self,path:&Path,quick:bool)->Result<(),String>{
