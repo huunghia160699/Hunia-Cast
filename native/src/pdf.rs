@@ -28,7 +28,7 @@ fn render_page(path:PathBuf,index:u32)->Result<Page>{
  opts.SetDestinationWidth((size.Width*scale).max(1.0) as u32)?;
  opts.SetDestinationHeight((size.Height*scale).max(1.0) as u32)?;
  let stream=InMemoryRandomAccessStream::new()?;
- page.RenderToStreamWithOptionsAsync(&stream,&opts)?.get()?;
+ page.RenderWithOptionsToStreamAsync(&stream,&opts)?.get()?;
  let len=stream.Size()?;
  if len>64*1024*1024{return Err(windows::core::Error::from_hresult(windows::core::HRESULT(0x8007000Eu32 as i32)));}
  let input=stream.GetInputStreamAt(0)?;
