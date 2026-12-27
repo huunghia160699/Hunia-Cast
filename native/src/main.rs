@@ -17,7 +17,7 @@ struct Scenario {name:String, cues:Vec<Cue>}
 #[derive(Default, Serialize, Deserialize)]
 struct ScenarioBook {active:usize, entries:Vec<Scenario>}
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn library_path()->PathBuf{Self::state_path().with_file_name("library.json")}
@@ -25,6 +25,7 @@ impl Cast {
  fn switch_scenario(&mut self,index:usize){
   if index>=self.book.entries.len(){return;}
   self.book.entries[self.book.active].cues=self.files.clone();
+  self.drag_cue=None;
   self.book.active=index;
   self.files=self.book.entries[index].cues.clone();
   self.selected=if self.files.is_empty(){None}else{Some(0)};
@@ -162,13 +163,28 @@ impl eframe::App for Cast {
     if let Some(i)=append{self.files.push(self.library.entries[i].clone());self.selected=Some(self.files.len()-1);#[cfg(windows)]{self.selected_window=None;}self.save();}
    }
    let mut action = None;
+   let mut reorder=None;
    egui::ScrollArea::vertical().max_height((ui.available_height()-120.0).max(40.0)).show(ui, |ui| {
     for (i,c) in self.files.iter().enumerate() {
      if !c.name.to_lowercase().contains(&self.query.to_lowercase()) { continue; }
      let label = format!("{}. [{}] {}{}",i+1,source_kind(&c.path),c.name,if c.path.exists(){""}else{" (Thiếu tệp)"});
-     if ui.selectable_label(self.selected==Some(i),label).clicked(){self.selected=Some(i);#[cfg(windows)] {self.selected_window=None;}}
+     let response=ui.add(egui::Button::new(label).selected(self.selected==Some(i)).sense(egui::Sense::click_and_drag()));
+     if response.clicked()||response.double_clicked(){self.selected=Some(i);#[cfg(windows)]{self.selected_window=None;}}
+     if response.double_clicked(){self.project_requested=true;}
+     if response.drag_started()&&self.query.is_empty(){self.drag_cue=Some(i);}
+     if self.drag_cue.is_some()&&response.rect.contains(ui.input(|v|v.pointer.hover_pos().unwrap_or(egui::Pos2::ZERO))){
+      ui.painter().line_segment([response.rect.left_bottom(),response.rect.right_bottom()],egui::Stroke::new(2.0,ui.visuals().selection.stroke.color));
+      if ui.input(|v|v.pointer.any_released()){reorder=self.drag_cue.map(|from|(from,i));}
+     }
+     response.context_menu(|ui|{
+      for (label,a) in [("Chiếu",4),("Lên",0),("Xuống",1),("Nhân đôi",2),("Xóa",3)]{
+       if ui.add_enabled((a!=0||i>0)&&(a!=1||i+1<self.files.len()),egui::Button::new(label)).clicked(){self.selected=Some(i);#[cfg(windows)]{self.selected_window=None;}if a==4{self.project_requested=true;}else{action=Some(a);}ui.close_menu();}
+      }
+     });
     }
    });
+   if ctx.input(|v|v.pointer.any_released()){self.drag_cue=None;}
+   if let Some((from,to))=reorder{if from<self.files.len()&&to<self.files.len()&&from!=to{let cue=self.files.remove(from);self.files.insert(to,cue);self.selected=Some(to);self.save();}}
    if let Some(i) = self.selected.filter(|i| *i < self.files.len()) {
     ui.separator();
     if ui.text_edit_singleline(&mut self.files[i].name).changed(){self.save();}
@@ -196,7 +212,9 @@ impl eframe::App for Cast {
    });
    ui.horizontal_wrapped(|ui| {
     if ui.button("Full").clicked(){self.full=!self.full;}
-    if ui.button("Chiếu").clicked() {
+    if ui.button("Chiếu").clicked() || std::mem::take(&mut self.project_requested) {
+     self.project_requested=false;
+     self.refresh_preview(ctx);
      if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
       #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
       #[cfg(windows)] if let Some(handle)=self.selected_window {
