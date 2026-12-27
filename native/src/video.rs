@@ -119,13 +119,14 @@ use std::{sync::{Arc,atomic::{AtomicBool,Ordering},mpsc},time::{Duration,Instant
 enum Event { AudioUnavailable, Frame(u32,u32,i64,Vec<u8>), Duration(i64), End, Error(String) }
 pub struct Playback {
  rx:mpsc::Receiver<Event>, stop:Arc<AtomicBool>, pause:Arc<AtomicBool>,
- volume:Arc<std::sync::atomic::AtomicU32>, pub paused:bool,pub status:String,pub position:f64,pub duration:f64, seek:Arc<std::sync::atomic::AtomicI64>, texture:Option<egui::TextureHandle>
+ volume:Arc<std::sync::atomic::AtomicU32>, pub paused:bool,pub ended:bool,pub looping:bool, repeat:Arc<AtomicBool>,pub status:String,pub position:f64,pub duration:f64, seek:Arc<std::sync::atomic::AtomicI64>, texture:Option<egui::TextureHandle>
 }
 impl Playback {
  pub fn start(path:std::path::PathBuf)->Self{
   let (tx,rx)=mpsc::sync_channel(2);
   let stop=Arc::new(AtomicBool::new(false));let pause=Arc::new(AtomicBool::new(false));
   let s=stop.clone();let p=pause.clone();let seek=Arc::new(std::sync::atomic::AtomicI64::new(-1));let target=seek.clone();
+  let repeat=Arc::new(AtomicBool::new(false));let looping=repeat.clone();
   let volume=Arc::new(std::sync::atomic::AtomicU32::new(1.0f32.to_bits()));let gain=volume.clone();
   std::thread::spawn(move||{
    let run=||->Result<()>{
@@ -144,7 +145,15 @@ impl Playback {
      if let Some(t)=paused_at.take(){if let Some((_,clock))=&mut anchor{*clock+=t.elapsed();}}
      if s.load(Ordering::Relaxed){break;}
      let requested=target.swap(-1,Ordering::Relaxed);if requested>=0{reader.seek(requested)?;anchor=None;if let Some(a)=&mut audio{a.seek(requested)?;}}
-     let Some((ts,bytes))=reader.read()? else{let _=tx.try_send(Event::End);break;};
+     let Some((ts,mut bytes))=reader.read()? else{
+      if let Some(a)=&mut audio{while !a.sink.empty()&&!s.load(Ordering::Relaxed)&&target.load(Ordering::Relaxed)<0{a.sink.set_volume(f32::from_bits(gain.load(Ordering::Relaxed)));if p.load(Ordering::Relaxed){a.sink.pause();}else{a.sink.play();}std::thread::sleep(Duration::from_millis(10));}}
+      if s.load(Ordering::Relaxed){break;}
+      if target.load(Ordering::Relaxed)>=0{continue;}
+      if looping.load(Ordering::Relaxed){target.store(0,Ordering::Relaxed);continue;}
+      p.store(true,Ordering::Relaxed);
+      if tx.send(Event::End).is_err(){break;}
+      continue;
+     };
      if bytes.is_empty(){continue;}
      let (base,clock)=*anchor.get_or_insert_with(||(ts,Instant::now()));
      let deadline=clock+Duration::from_nanos(((ts-base).max(0) as u64).saturating_mul(100));
@@ -162,23 +171,26 @@ impl Playback {
      if target.load(Ordering::Relaxed)>=0{continue;}
      let w=reader.width as usize;let h=reader.height as usize;
      if w==0||h==0||bytes.len()!=w*h*4{continue;}
-     let mut rgba=Vec::with_capacity(bytes.len());
-     for row in bytes.chunks_exact(w*4).rev(){for px in row.chunks_exact(4){rgba.extend_from_slice(&[px[2],px[1],px[0],255]);}}
-     let mut event=Event::Frame(reader.width,reader.height,ts,rgba);
+     let stride=w*4;
+     for y in 0..h/2{let (top,bottom)=bytes.split_at_mut((h-1-y)*stride);top[y*stride..(y+1)*stride].swap_with_slice(&mut bottom[..stride]);}
+     for px in bytes.chunks_exact_mut(4){px.swap(0,2);px[3]=255;}
+     let mut event=Event::Frame(reader.width,reader.height,ts,bytes);
      loop {match tx.try_send(event){Ok(())=>break,Err(mpsc::TrySendError::Full(e))=>{if s.load(Ordering::Relaxed){return Ok(());}if target.load(Ordering::Relaxed)>=0{break;}event=e;std::thread::sleep(Duration::from_millis(5));},Err(mpsc::TrySendError::Disconnected(_))=>return Ok(())}}
     }
     Ok(())
    };
    if let Err(e)=run(){let _=tx.try_send(Event::Error(e.to_string()));}
   });
-  Self{rx,stop,pause,volume,paused:false,position:0.0,duration:0.0,seek,status:"Đang phát video".into(),texture:None}
+  Self{rx,stop,pause,volume,paused:false,ended:false,looping:false,repeat,position:0.0,duration:0.0,seek,status:"Đang phát video".into(),texture:None}
  }
  pub fn set_volume(&self,value:f32){self.volume.store(value.clamp(0.0,1.0).to_bits(),Ordering::Relaxed);}
- pub fn seek_to(&mut self, seconds:f64){self.position=seconds;while self.rx.try_recv().is_ok(){} self.seek.store((seconds*10_000_000.0) as i64,Ordering::Relaxed);}
- pub fn toggle(&mut self){self.paused=!self.paused;self.pause.store(self.paused,Ordering::Relaxed);}
+ pub fn seek_to(&mut self, seconds:f64){self.ended=false;self.position=seconds;while self.rx.try_recv().is_ok(){} self.seek.store((seconds*10_000_000.0) as i64,Ordering::Relaxed);}
+ pub fn set_loop(&mut self,value:bool){self.looping=value;self.repeat.store(value,Ordering::Relaxed);}
+ pub fn replay(&mut self){self.ended=false;self.seek_to(0.0);self.paused=false;self.pause.store(false,Ordering::Relaxed);self.status="Đang phát video".into();}
+ pub fn toggle(&mut self){if self.ended{self.replay();return;}self.paused=!self.paused;self.pause.store(self.paused,Ordering::Relaxed);}
  pub fn poll(&mut self,ctx:&egui::Context)->Option<egui::TextureHandle>{
   ctx.request_repaint_after(Duration::from_millis(10));
-  if self.paused{return None;}
+  if self.ended{return None;}
   match self.rx.try_recv(){
    Ok(Event::AudioUnavailable)=>{self.status="Video không có âm thanh hoặc không mở được kênh tiếng".into();None},
    Ok(Event::Duration(d))=>{self.duration=d as f64/10_000_000.0;None},
@@ -187,7 +199,7 @@ impl Playback {
     if let Some(t)=&mut self.texture{t.set(image,egui::TextureOptions::LINEAR);}else{self.texture=Some(ctx.load_texture("video-live",image,egui::TextureOptions::LINEAR));}
     self.texture.clone()
    },
-   Ok(Event::End)=>{self.status="Video đã kết thúc".into();None},
+   Ok(Event::End)=>{self.ended=true;self.paused=true;self.status="Video đã kết thúc".into();None},
    Ok(Event::Error(e))=>{self.status=format!("Lỗi video: {e}");None},
    _=>None
   }
