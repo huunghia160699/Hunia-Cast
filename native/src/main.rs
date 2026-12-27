@@ -6,7 +6,7 @@ impl eframe::App for Cast {
  fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
   ctx.input(|i| { for f in &i.raw.dropped_files { if let Some(p) = &f.path { self.files.push(p.clone()); } } });
   egui::TopBottomPanel::top("header").show(ctx, |ui| { ui.heading("Hunia Cast · Native Alpha"); });
-  egui::SidePanel::left("sources").exact_width(ctx.available_rect().width() * 0.4).resizable(false).show(ctx, |ui| {
+  egui::SidePanel::left("sources").exact_width(ctx.available_rect().width() * 0.3).resizable(false).show(ctx, |ui| {
    ui.heading("Xem trước");
    ui.label(self.selected.and_then(|i| self.files.get(i)).map(|p| p.display().to_string()).unwrap_or_else(|| "Chưa chọn nguồn".into()));
    ui.separator(); ui.heading("Kịch bản sự kiện"); ui.label("Kéo thả tệp vào cửa sổ");
