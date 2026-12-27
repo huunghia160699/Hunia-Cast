@@ -1,0 +1,230 @@
+use crate::audio::Audio;
+use eframe::egui;
+use serde::{Deserialize, Serialize};
+use std::{fs, io, path::{Path, PathBuf}};
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Tag {
+    name: String,
+    path: Option<PathBuf>,
+    background: bool,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
+pub struct Soundboard {
+    tags: Vec<Tag>,
+    master: f32,
+    music: f32,
+    effects: f32,
+}
+
+impl Default for Soundboard {
+    fn default() -> Self {
+        Self {
+            tags: ["Quốc ca", "Vỗ tay", "Trao thưởng", "Nhạc nền", "Đón khách", "Khai mạc"]
+                .into_iter().enumerate().map(|(i, name)| Tag {
+                    name: name.into(), path: None, background: i == 3 || i == 4,
+                }).collect(),
+            master: 1.0, music: 0.7, effects: 1.0,
+        }
+    }
+}
+
+fn root() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir).join("HuniaCastNative")
+}
+
+fn config_path() -> PathBuf { root().join("soundboard.json") }
+
+fn import_audio(path: &Path) -> io::Result<PathBuf> {
+    let dir = root().join("audio");
+    fs::create_dir_all(&dir)?;
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    let mut source = fs::File::open(path)?;
+    // Reserve a new name so existing event assets are never overwritten.
+    for i in 0..10000 {
+        let name = if i == 0 { format!("{stem}.{ext}") } else { format!("{stem}-{i}.{ext}") };
+        let dest = dir.join(name);
+        match fs::OpenOptions::new().write(true).create_new(true).open(&dest) {
+            Ok(mut out) => {
+                let result = io::copy(&mut source, &mut out).and_then(|_| out.sync_all());
+                drop(out);
+                if let Err(e) = result { let _ = fs::remove_file(&dest); return Err(e); }
+                return Ok(dest);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(io::ErrorKind::AlreadyExists, "Không còn tên tệp khả dụng"))
+}
+
+enum Action { Play(usize), Assign(usize), Clear(usize), Delete(usize), Add }
+
+impl Soundboard {
+    pub fn load() -> Self {
+        fs::read(config_path()).ok().and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
+    }
+
+    fn save(&self, status: &mut String) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            let dest = config_path();
+            fs::create_dir_all(root())?;
+            let temp = dest.with_extension("tmp");
+            let bytes = serde_json::to_vec_pretty(self)?;
+            use std::io::Write;
+            let mut file = fs::File::create(&temp)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(temp, dest)?;
+            Ok(())
+        })();
+        if let Err(e) = result { *status = format!("Không lưu được âm thanh nhanh: {e}"); }
+    }
+
+    fn apply(&self, audio: &mut Audio) {
+        audio.master = self.master;
+        audio.music = self.music;
+        audio.effects = self.effects;
+        audio.apply();
+    }
+
+    fn play(&self, index: usize, audio: &mut Option<Audio>, status: &mut String) {
+        let Some(tag) = self.tags.get(index) else { return; };
+        let Some(path) = &tag.path else { return; };
+        if audio.is_none() {
+            match Audio::new() {
+                Ok(engine) => *audio = Some(engine),
+                Err(e) => { *status = format!("Không mở được thiết bị âm thanh: {e}"); return; }
+            }
+        }
+        if let Some(engine) = audio {
+            self.apply(engine);
+            match engine.play(path, !tag.background) {
+                Ok(()) => *status = format!("Đã phát: {}", tag.name),
+                Err(e) => *status = format!("Không phát được {}: {e}", tag.name),
+            }
+        }
+    }
+
+    pub fn shortcuts(&self, ctx: &egui::Context, audio: &mut Option<Audio>, status: &mut String) {
+        if ctx.wants_keyboard_input() { return; }
+        let keys = [egui::Key::Num1, egui::Key::Num2, egui::Key::Num3, egui::Key::Num4, egui::Key::Num5, egui::Key::Num6, egui::Key::Num7, egui::Key::Num8, egui::Key::Num9];
+        for (i, key) in keys.into_iter().enumerate() {
+            if ctx.input(|input| input.modifiers.ctrl && !input.modifiers.alt && !input.modifiers.shift && input.key_pressed(key)) {
+                self.play(i, audio, status);
+            }
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, audio: &mut Option<Audio>, status: &mut String) {
+        let mut action = None;
+        let mut changed = false;
+        let mixer_width = 200.0;
+        let board_width = (ui.available_width() - mixer_width - 24.0).max(100.0);
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(egui::vec2(board_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.set_max_width(board_width);
+                ui.horizontal(|ui| {
+                    ui.strong("Âm thanh nhanh");
+                    if ui.button("+ Thêm").clicked() { action = Some(Action::Add); }
+                    if let Some(engine) = audio.as_mut() {
+                        if ui.button("Phát / Tạm dừng nhạc").clicked() { engine.toggle_music(); }
+                        if ui.button("Dừng nhạc").clicked() { engine.stop(false); }
+                        if ui.button("Dừng hiệu ứng").clicked() { engine.stop(true); }
+                    }
+                });
+                egui::ScrollArea::vertical().id_salt("soundboard-tags").max_height(92.0).show(ui, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        for (i, tag) in self.tags.iter_mut().enumerate() {
+                            let assigned = tag.path.is_some();
+                            let missing = tag.path.as_ref().is_some_and(|p| !p.is_file());
+                            let label = format!("{} {}{}", if assigned { "▶" } else { "+" }, tag.name, if missing { " (!)" } else { "" });
+                            let hint = format!("{} · {}{}", if tag.background { "Nhạc nền" } else { "Hiệu ứng" },
+                                tag.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy()).unwrap_or_else(|| "Chưa gán tệp".into()),
+                                if i < 9 { format!(" · Ctrl+{}", i+1) } else { String::new() });
+                            ui.group(|ui| {
+                                ui.horizontal(|ui| {
+                                    if ui.button(label).on_hover_text(hint).clicked() {
+                                        action = Some(if assigned && !missing { Action::Play(i) } else { Action::Assign(i) });
+                                    }
+                                    ui.menu_button("…", |ui| {
+                                        ui.label("Tên");
+                                        changed |= ui.text_edit_singleline(&mut tag.name).changed();
+                                        changed |= ui.checkbox(&mut tag.background, "Kênh nhạc nền").changed();
+                                        if ui.button("Gán / đổi tệp").clicked() { action = Some(Action::Assign(i)); ui.close_menu(); }
+                                        if ui.button("Bỏ gán tệp").clicked() { action = Some(Action::Clear(i)); ui.close_menu(); }
+                                        if ui.button("Xóa tag").clicked() { action = Some(Action::Delete(i)); ui.close_menu(); }
+                                    });
+                                });
+                            });
+                        }
+                    });
+                });
+            });
+            ui.separator();
+            ui.allocate_ui_with_layout(egui::vec2(mixer_width,0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+                ui.strong("Mixer");
+                ui.spacing_mut().slider_width = 92.0;
+                egui::Grid::new("soundboard-mixer").spacing([5.0,4.0]).show(ui, |ui| {
+                    for (name, volume) in [("Tổng", &mut self.master), ("Nhạc nền", &mut self.music), ("Hiệu ứng", &mut self.effects)] {
+                        ui.label(name);
+                        changed |= ui.add(egui::Slider::new(volume,0.0..=1.0).show_value(false)).changed();
+                        ui.label(format!("{:.0}%", *volume * 100.0));
+                        ui.end_row();
+                    }
+                });
+            });
+        });
+        if let Some(engine) = audio.as_mut() { self.apply(engine); }
+        match action {
+            Some(Action::Play(i)) => self.play(i, audio, status),
+            Some(Action::Assign(i)) => {
+                if let Some(path) = rfd::FileDialog::new().add_filter("Âm thanh", &["mp3","wav","ogg","flac"]).pick_file() {
+                    match import_audio(&path) {
+                        Ok(path) => { self.tags[i].path = Some(path); changed = true; *status = format!("Đã gán tệp cho {}", self.tags[i].name); }
+                        Err(e) => *status = format!("Không sao chép được tệp âm thanh: {e}"),
+                    }
+                }
+            }
+            Some(Action::Clear(i)) => { self.tags[i].path = None; changed = true; }
+            Some(Action::Delete(i)) => { self.tags.remove(i); changed = true; }
+            Some(Action::Add) => {
+                self.tags.push(Tag { name: format!("Âm thanh {}", self.tags.len()+1), path: None, background: false });
+                changed = true;
+            }
+            None => {}
+        }
+        if changed { self.save(status); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_tags_have_separate_buses_and_no_media() {
+        let board = Soundboard::default();
+        assert_eq!(board.tags.len(), 6);
+        assert!(board.tags[3].background);
+        assert!(!board.tags[1].background);
+        assert!(board.tags.iter().all(|tag| tag.path.is_none()));
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let mut board = Soundboard::default();
+        board.tags[0].name = "Mở màn".into();
+        board.tags[0].path = Some(PathBuf::from("test.wav"));
+        board.music = 0.35;
+        let decoded: Soundboard = serde_json::from_slice(&serde_json::to_vec(&board).unwrap()).unwrap();
+        assert_eq!(decoded.tags[0].name, "Mở màn");
+        assert_eq!(decoded.tags[0].path, Some(PathBuf::from("test.wav")));
+        assert_eq!(decoded.music, 0.35);
+    }
+}
