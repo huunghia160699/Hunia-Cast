@@ -11,7 +11,7 @@ use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32 }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn load() -> Self {
@@ -38,8 +38,10 @@ impl Cast {
   let path = self.selected.and_then(|i| self.files.get(i)).map(|c| c.path.clone());
   if path == self.preview_path { return; }
   self.preview_path = path.clone(); self.preview = None;
+  #[cfg(windows)] {self.preview_pdf=None;}
   if let Some(path) = path {
    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+   #[cfg(windows)] if ext=="pdf"{self.preview_pdf=Some(pdf::Pdf::render(path.clone(),0));}
    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "webp") {
     match image::open(&path) {
      Ok(img) => { let img = img.thumbnail(3840, 3840).to_rgba8(); let size = [img.width() as usize,img.height() as usize]; self.preview = Some(ctx.load_texture("selected-image",egui::ColorImage::from_rgba_unmultiplied(size,img.as_raw()),egui::TextureOptions::LINEAR)); }
@@ -54,6 +56,10 @@ impl eframe::App for Cast {
   let dropped = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>());
   if !dropped.is_empty() { self.add(dropped); }
   self.refresh_preview(ctx);
+  #[cfg(windows)] if let Some(job)=&self.preview_pdf{
+   ctx.request_repaint_after(std::time::Duration::from_millis(30));
+   if let Some(result)=job.poll(){self.preview_pdf=None;if let Ok(page)=result{self.preview=Some(ctx.load_texture("pdf-preview",page.image,egui::TextureOptions::LINEAR));}}
+  }
   self.soundboard.shortcuts(ctx, &mut self.audio, &mut self.status);
   #[cfg(windows)] if let Some(player)=&mut self.player { player.set_volume(self.soundboard.video_gain()); if let Some(frame)=player.poll(ctx){self.live=Some(frame);} }
   #[cfg(windows)] if let Some(cap)=&self.capture {
@@ -76,9 +82,11 @@ impl eframe::App for Cast {
   egui::SidePanel::left("sources").exact_width((ctx.available_rect().width() * 0.18).clamp(184.0,244.0)).resizable(false).show(ctx, |ui| {
    ui.heading("Xem trước");
    let w = ui.available_width();
-   let (area,_) = ui.allocate_exact_size(egui::vec2(w,w*9.0/16.0),egui::Sense::hover());
+   let (area,_) = ui.allocate_exact_size(egui::vec2(w,w/if self.widescreen{16.0/9.0}else{4.0/3.0}),egui::Sense::hover());
    ui.painter().rect_filled(area,2.0,egui::Color32::BLACK);
-   if let Some(t) = &self.preview {
+   let mut selected_preview=self.preview.as_ref();
+   #[cfg(windows)] if self.selected_window.is_some(){selected_preview=self.capture_texture.as_ref();}
+   if let Some(t) = selected_preview {
     let size = t.size_vec2(); let scale = (area.width()/size.x).min(area.height()/size.y);
     ui.painter().image(t.id(),egui::Rect::from_center_size(area.center(),size*scale),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
    }
@@ -140,11 +148,11 @@ impl eframe::App for Cast {
       #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
       #[cfg(windows)] if let Some(handle)=self.selected_window {
        if let Some(source)=capture::windows().into_iter().find(|w|w.handle==handle){
-        self.capture=Some(capture::Capture::start(source.title.clone()));self.live=None;self.output_open=true;self.blackout=false;self.test=false;self.status="Đang kết nối nguồn cửa sổ".into();
+        self.capture=Some(capture::Capture::start(source.title.clone()));self.output_open=true;self.blackout=false;self.test=false;self.status="Đang kết nối nguồn cửa sổ".into();
        }else{self.status="Cửa sổ nguồn không còn tồn tại. Hãy chọn lại.".into();}
        return;
       }
-      if let Some(t)=self.preview.clone().filter(|_|self.selected.and_then(|i|self.files.get(i)).map(|c|&c.path)==self.preview_path.as_ref()){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
+      if let Some(t)=self.preview.clone().filter(|_|self.selected.and_then(|i|self.files.get(i)).map(|c|&c.path)==self.preview_path.as_ref() && self.preview_path.as_ref().and_then(|p|p.extension()).is_some_and(|e|matches!(e.to_string_lossy().to_lowercase().as_str(),"png"|"jpg"|"jpeg"|"bmp"|"webp"))){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
       else {
        #[cfg(windows)] if let Some(c)=self.selected.and_then(|i|self.files.get(i)){
         let ext=c.path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -194,7 +202,9 @@ impl eframe::App for Cast {
    let width=area.width().min(area.height()*ratio);
    let rect=egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio));
    paint_output(ui,rect,self.live.as_ref(),self.blackout,self.test);
-   ui.label(if self.output_open {"Đang mở cửa sổ trình chiếu"} else {"Chưa trình chiếu"});
+   let mut active=self.output_open;
+   #[cfg(windows)] {active|=self.ppt.is_some();}
+   ui.label(if active {"Đang trình chiếu"} else {"Chưa trình chiếu"});
    if !self.status.is_empty(){ui.label(&self.status);}
   });
   if self.output_open && self.monitors.get(self.monitor).is_some_and(|m| !m.primary) {
