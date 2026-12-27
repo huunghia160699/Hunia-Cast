@@ -6,15 +6,13 @@ impl eframe::App for Cast {
  fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
   ctx.input(|i| { for f in &i.raw.dropped_files { if let Some(p) = &f.path { self.files.push(p.clone()); } } });
   egui::TopBottomPanel::top("header").show(ctx, |ui| { ui.heading("Hunia Cast · Native Alpha"); });
-  egui::SidePanel::left("sources").exact_width(ctx.available_rect().width() * 0.3).resizable(false).show(ctx, |ui| {
+  egui::SidePanel::left("sources").exact_width((ctx.available_rect().width() * 0.18).clamp(184.0, 244.0)).resizable(false).show(ctx, |ui| {
    ui.heading("Xem trước");
    ui.label(self.selected.and_then(|i| self.files.get(i)).map(|p| p.display().to_string()).unwrap_or_else(|| "Chưa chọn nguồn".into()));
    ui.separator(); ui.heading("Kịch bản sự kiện"); ui.label("Kéo thả tệp vào cửa sổ");
    egui::ScrollArea::vertical().show(ui, |ui| { for (i,p) in self.files.iter().enumerate() { if ui.selectable_label(self.selected == Some(i), format!("{}. {}", i+1,p.file_name().unwrap_or_default().to_string_lossy())).clicked() { self.selected=Some(i); } } });
   });
-  let area = ctx.available_rect();
-  let preview_height = ((area.width() - 24.0) * 0.75 + 65.0).min((area.height() - 125.0).max(area.height() * 0.5));
-  let mixer_height = (area.height() - preview_height).max(0.0);
+  let mixer_height = 145.0_f32.min(ctx.available_rect().height() * 0.4);
   egui::TopBottomPanel::bottom("mixer").exact_height(mixer_height).resizable(false).show(ctx, |ui| {
    ui.heading("Âm thanh nhanh / Mixer"); ui.label("Đang chuyển đổi engine âm thanh.");
   });
