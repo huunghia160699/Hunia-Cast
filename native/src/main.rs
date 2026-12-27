@@ -17,7 +17,7 @@ struct Scenario {name:String, cues:Vec<Cue>}
 #[derive(Default, Serialize, Deserialize)]
 struct ScenarioBook {active:usize, entries:Vec<Scenario>}
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn library_path()->PathBuf{Self::state_path().with_file_name("library.json")}
@@ -174,13 +174,23 @@ impl eframe::App for Cast {
   egui::SidePanel::left("sources").exact_width((ctx.available_rect().width() * 0.18).clamp(184.0,244.0)).resizable(false).show(ctx, |ui| {
    ui.heading("Xem trước");
    let w = ui.available_width();
-   let (area,_) = ui.allocate_exact_size(egui::vec2(w,w/if self.widescreen{16.0/9.0}else{4.0/3.0}),egui::Sense::hover());
+   let (area,response) = ui.allocate_exact_size(egui::vec2(w,w/if self.widescreen{16.0/9.0}else{4.0/3.0}),if self.interactive_preview{egui::Sense::click()}else{egui::Sense::hover()});
    ui.painter().rect_filled(area,2.0,egui::Color32::BLACK);
    let mut selected_preview=self.preview.as_ref();
    #[cfg(windows)] if self.selected_window.is_some(){selected_preview=if self.capture.is_some()&&self.program_handle==self.selected_window{self.capture_texture.as_ref()}else{self.window_preview_texture.as_ref()};}
    if let Some(t) = selected_preview {
     let size = t.size_vec2(); let scale = (area.width()/size.x).min(area.height()/size.y);
-    ui.painter().image(t.id(),egui::Rect::from_center_size(area.center(),size*scale),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
+    let image_rect=egui::Rect::from_center_size(area.center(),size*scale);
+    ui.painter().image(t.id(),image_rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
+    #[cfg(windows)] if self.interactive_preview{
+     if let Some(handle)=self.selected_window{
+      if response.clicked()||response.double_clicked(){
+       if let Some(pos)=response.interact_pointer_pos().filter(|p|image_rect.contains(*p)){
+        if let Err(e)=capture::preview_click(handle,(pos.x-image_rect.left())/image_rect.width(),(pos.y-image_rect.top())/image_rect.height(),response.double_clicked()){self.status=e;}
+       }
+      }
+     }
+    }
    }
    #[cfg(windows)] {
     ui.separator();
@@ -192,7 +202,7 @@ impl eframe::App for Cast {
        ui.selectable_value(&mut self.selected_window,Some(w.handle),label);
       }
      });
-     if self.selected_window.is_some(){ui.label("Nhấn Chiếu để trình chiếu cửa sổ.");if ui.button("Bỏ chọn cửa sổ").clicked(){self.selected_window=None;}}
+     if self.selected_window.is_some(){ui.checkbox(&mut self.interactive_preview,"Tương tác Preview (thử nghiệm)");ui.label("Nhấn Chiếu để trình chiếu cửa sổ.");if ui.button("Bỏ chọn cửa sổ").clicked(){self.selected_window=None;}}
     }
    }
    ui.separator(); ui.heading("Kịch bản sự kiện");
