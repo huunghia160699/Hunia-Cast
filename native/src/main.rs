@@ -96,6 +96,18 @@ impl Cast {
    Err(e)=>self.status=e,
   }
  }
+ #[cfg(windows)]
+ fn launch_shortcut(&mut self,path:&std::path::Path){
+  use std::os::windows::ffi::OsStrExt;
+  if !is_shortcut(path)||!path.is_file(){self.status="Lỗi: shortcut không tồn tại hoặc không hợp lệ".into();return;}
+  if rfd::MessageDialog::new().set_title("Mở shortcut").set_description(format!("Mở shortcut này? Chỉ mở nguồn bạn tin cậy.\n{}",path.display())).set_buttons(rfd::MessageButtons::YesNo).show()!=rfd::MessageDialogResult::Yes{return;}
+  let before=capture::windows().into_iter().map(|w|w.handle).collect();
+  let wide:Vec<u16>=path.as_os_str().encode_wide().chain(Some(0)).collect();
+  let result=unsafe{ShellExecuteW(std::ptr::null_mut(),std::ptr::null(),wide.as_ptr(),std::ptr::null(),std::ptr::null(),1)};
+  if result<=32{self.status=format!("Lỗi mở shortcut: {result}");return;}
+  self.browser_pending=Some((std::time::Instant::now(),before));
+  self.status="Đã mở shortcut. Chọn cửa sổ ứng dụng cần trình chiếu.".into();
+ }
  fn add_website(&mut self){
   let url=self.website_url.trim().to_owned();
   if !valid_website(&url){self.status="Chỉ hỗ trợ địa chỉ HTTP hoặc HTTPS hợp lệ.".into();return;}
@@ -363,6 +375,7 @@ impl eframe::App for Cast {
      self.project_requested=false;
      self.refresh_preview(ctx);
      #[cfg(windows)] if self.selected_window.is_none(){
+      if let Some(path)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.clone()).filter(|p|is_shortcut(p)){self.launch_shortcut(&path);return;}
       if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
        self.launch_website(&url);return;
       }
@@ -519,8 +532,10 @@ fn open_website(url:&str)->Result<bool,String>{
 #[cfg(windows)]
 #[link(name="shell32")]
 extern "system"{fn ShellExecuteW(hwnd:*mut std::ffi::c_void,operation:*const u16,file:*const u16,parameters:*const u16,directory:*const u16,show:i32)->isize;}
+fn is_shortcut(path:&std::path::Path)->bool{path.extension().is_some_and(|e|matches!(e.to_string_lossy().to_ascii_lowercase().as_str(),"lnk"|"url"))}
 fn source_kind(path:&std::path::Path)->&'static str{
  if valid_website(&path.to_string_lossy()){return "Web";}
+ if is_shortcut(path){return "Shortcut";}
  match path.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str(){
  "png"|"jpg"|"jpeg"|"bmp"|"webp"=>"Ảnh","mp4"|"wmv"|"avi"|"mov"|"m4v"=>"Video","ppt"|"pptx"|"pps"|"ppsx"=>"PPT","pdf"=>"PDF","mp3"|"wav"|"flac"=>"Audio",_=>"Tệp"}
 }
