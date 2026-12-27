@@ -139,12 +139,12 @@ impl eframe::App for Cast {
      if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
       #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
       #[cfg(windows)] if let Some(handle)=self.selected_window {
-       if let Some(source)=self.windows.iter().find(|w|w.handle==handle){
+       if let Some(source)=capture::windows().into_iter().find(|w|w.handle==handle){
         self.capture=Some(capture::Capture::start(source.title.clone()));self.live=None;self.output_open=true;self.blackout=false;self.test=false;self.status="Đang kết nối nguồn cửa sổ".into();
-       }
+       }else{self.status="Cửa sổ nguồn không còn tồn tại. Hãy chọn lại.".into();}
        return;
       }
-      if let Some(t)=self.preview.clone(){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
+      if let Some(t)=self.preview.clone().filter(|_|self.selected.and_then(|i|self.files.get(i)).map(|c|&c.path)==self.preview_path.as_ref()){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
       else {
        #[cfg(windows)] if let Some(c)=self.selected.and_then(|i|self.files.get(i)){
         let ext=c.path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -161,7 +161,7 @@ impl eframe::App for Cast {
       }
      }else{self.status="Hãy chọn màn hình phụ".into();}
     }
-    if ui.button("Kiểm tra").clicked(){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} self.output_open=true;self.test=true;self.blackout=false;}
+    if ui.button("Kiểm tra").clicked() && self.monitors.get(self.monitor).is_some_and(|m|!m.primary){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} self.output_open=true;self.test=true;self.blackout=false;}
     if ui.button("Màn đen").clicked(){self.blackout=!self.blackout;}
     if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
    });
