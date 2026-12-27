@@ -4,12 +4,13 @@ mod audio;
 mod soundboard;
 #[cfg(windows)] mod video;
 #[cfg(windows)] mod powerpoint;
+#[cfg(windows)] mod capture;
 use serde::{Serialize, Deserialize};
 use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn load() -> Self {
@@ -63,6 +64,19 @@ impl eframe::App for Cast {
    if let Some(t) = &self.preview {
     let size = t.size_vec2(); let scale = (area.width()/size.x).min(area.height()/size.y);
     ui.painter().image(t.id(),egui::Rect::from_center_size(area.center(),size*scale),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
+   }
+   #[cfg(windows)] {
+    ui.separator();
+    if ui.button("Chọn cửa sổ ứng dụng").clicked(){self.windows=capture::windows();self.selected_window=None;}
+    if !self.windows.is_empty(){
+     egui::ComboBox::from_id_salt("capture-window").selected_text(self.windows.iter().find(|w|Some(w.handle)==self.selected_window).map(|w|w.title.as_str()).unwrap_or("Chọn cửa sổ")).show_ui(ui,|ui|{
+      for w in &self.windows {
+       let label=format!("{}{}",w.title,if w.minimized{" (Thu nhỏ)"}else{""});
+       ui.selectable_value(&mut self.selected_window,Some(w.handle),label);
+      }
+     });
+     if self.selected_window.is_some(){ui.label("Đã chọn nguồn cửa sổ; engine thu hình đang phát triển.");}
+    }
    }
    ui.separator(); ui.heading("Kịch bản sự kiện");
    ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Tìm kiếm"));
