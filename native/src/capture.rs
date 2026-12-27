@@ -63,17 +63,20 @@ pub struct Capture {
  latest:Latest,stop:Arc<AtomicBool>,error:Arc<Mutex<Option<String>>>,
 }
 impl Capture {
- pub fn start(title:String)->Self{
+ pub fn start(handle:usize)->Self{
   let latest=Arc::new(Mutex::new(None));let stop=Arc::new(AtomicBool::new(false));let error=Arc::new(Mutex::new(None));
   let flags=(latest.clone(),stop.clone());let err=error.clone();let done=stop.clone();
   std::thread::spawn(move||{
    let result=(||->Result<(),Box<dyn std::error::Error+Send+Sync>>{
-    let matches=windows().into_iter().filter(|w|w.title==title).count();
-    if matches!=1{return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput,"Tiêu đề cửa sổ không duy nhất hoặc nguồn đã đóng. Hãy chọn lại.").into());}
     if done.load(Ordering::Relaxed){return Ok(());}
-    let window=Window::from_name(&title)?;
+    if !windows().iter().any(|w|w.handle==handle){return Err(std::io::Error::new(std::io::ErrorKind::NotFound,"Cửa sổ nguồn đã đóng").into());}
+    let window=Window::from_raw_hwnd(handle as *mut std::ffi::c_void);
     let settings=Settings::new(window,CursorCaptureSettings::WithoutCursor,DrawBorderSettings::Default,SecondaryWindowSettings::Default,MinimumUpdateIntervalSettings::Default,DirtyRegionSettings::Default,ColorFormat::Rgba8,flags);
-    Handler::start(settings)?;
+    let control=Handler::start_free_threaded(settings)?;
+    while !done.load(Ordering::Relaxed)&&unsafe{windows_sys::Win32::UI::WindowsAndMessaging::IsWindow(handle as HWND)}!=0&&!control.is_finished(){
+     std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    control.stop()?;
     Ok(())
    })();
    if let Err(e)=result{if let Ok(mut slot)=err.lock(){*slot=Some(e.to_string());}}
