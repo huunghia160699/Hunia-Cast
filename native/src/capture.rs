@@ -30,7 +30,9 @@ pub fn windows() -> Vec<WindowSource> {
     list
 }
 
-use std::sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}};
+use std::sync::{Arc,Mutex,atomic::{AtomicBool,AtomicU64,Ordering}};
+static FRAME_INTERVAL:AtomicU64=AtomicU64::new(33);
+pub fn set_fps(fps:u32){FRAME_INTERVAL.store(1000/u64::from(fps.clamp(15,60)),Ordering::Relaxed);}
 use windows_capture::{
  capture::{Context,GraphicsCaptureApiHandler},
  frame::Frame,
@@ -49,7 +51,7 @@ impl GraphicsCaptureApiHandler for Handler {
  }
  fn on_frame_arrived(&mut self,frame:&mut Frame,control:InternalCaptureControl)->Result<(),Self::Error>{
   if self.stop.load(Ordering::Relaxed){control.stop();return Ok(());}
-  if self.last_frame.is_some_and(|t|t.elapsed()<std::time::Duration::from_millis(33)){return Ok(());}
+  if self.last_frame.is_some_and(|t|t.elapsed()<std::time::Duration::from_millis(FRAME_INTERVAL.load(Ordering::Relaxed))){return Ok(());}
   self.last_frame=Some(std::time::Instant::now());
   let width=frame.width();let height=frame.height();
   let mut buffer=frame.buffer()?;
