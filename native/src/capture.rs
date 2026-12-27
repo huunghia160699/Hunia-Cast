@@ -29,3 +29,57 @@ pub fn windows() -> Vec<WindowSource> {
     list.sort_by_key(|w|w.title.to_lowercase());
     list
 }
+
+use std::sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}};
+use windows_capture::{
+ capture::{Context,GraphicsCaptureApiHandler},
+ frame::Frame,
+ graphics_capture_api::InternalCaptureControl,
+ settings::{Settings,CursorCaptureSettings,DrawBorderSettings,ColorFormat},
+ window::Window,
+};
+pub struct CapturedFrame {pub width:u32,pub height:u32,pub rgba:Vec<u8>}
+type Latest=Arc<Mutex<Option<CapturedFrame>>>;
+struct Handler {latest:Latest,stop:Arc<AtomicBool>}
+impl GraphicsCaptureApiHandler for Handler {
+ type Flags=(Latest,Arc<AtomicBool>);
+ type Error=Box<dyn std::error::Error+Send+Sync>;
+ fn new(ctx:Context<Self::Flags>)->Result<Self,Self::Error>{
+  Ok(Self{latest:ctx.flags.0,stop:ctx.flags.1})
+ }
+ fn on_frame_arrived(&mut self,frame:&mut Frame,control:InternalCaptureControl)->Result<(),Self::Error>{
+  if self.stop.load(Ordering::Relaxed){control.stop();return Ok(());}
+  let width=frame.width();let height=frame.height();
+  let mut buffer=frame.buffer()?;
+  let rgba=buffer.as_nopadding_buffer()?.to_vec();
+  if rgba.len()==width as usize*height as usize*4 {
+   if let Ok(mut slot)=self.latest.lock(){*slot=Some(CapturedFrame{width,height,rgba});}
+  }
+  Ok(())
+ }
+ fn on_closed(&mut self)->Result<(),Self::Error>{self.stop.store(true,Ordering::Relaxed);Ok(())}
+}
+pub struct Capture {
+ latest:Latest,stop:Arc<AtomicBool>,error:Arc<Mutex<Option<String>>>,
+}
+impl Capture {
+ pub fn start(title:String)->Self{
+  let latest=Arc::new(Mutex::new(None));let stop=Arc::new(AtomicBool::new(false));let error=Arc::new(Mutex::new(None));
+  let flags=(latest.clone(),stop.clone());let err=error.clone();let done=stop.clone();
+  std::thread::spawn(move||{
+   let result=(||->Result<(),Box<dyn std::error::Error+Send+Sync>>{
+    let window=Window::from_name(&title)?;
+    let settings=Settings::new(window,CursorCaptureSettings::WithoutCursor,DrawBorderSettings::Default,ColorFormat::Rgba8,flags);
+    Handler::start(settings)?;
+    Ok(())
+   })();
+   if let Err(e)=result{if let Ok(mut slot)=err.lock(){*slot=Some(e.to_string());}}
+   done.store(true,Ordering::Relaxed);
+  });
+  Self{latest,stop,error}
+ }
+ pub fn take_frame(&self)->Option<CapturedFrame>{self.latest.lock().ok()?.take()}
+ pub fn error(&self)->Option<String>{self.error.lock().ok()?.clone()}
+ pub fn ended(&self)->bool{self.stop.load(Ordering::Relaxed)}
+}
+impl Drop for Capture{fn drop(&mut self){self.stop.store(true,Ordering::Relaxed);}}
