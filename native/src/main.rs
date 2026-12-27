@@ -321,6 +321,16 @@ impl eframe::App for Cast {
     if ui.button("Màn đen").clicked(){self.blackout=!self.blackout;}
     if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
    });
+   #[cfg(windows)] if let Some(handle)=self.program_handle.filter(|_|self.capture.is_some()){
+    ui.horizontal_wrapped(|ui|{
+     for (label,command) in [("Quay lại","back"),("Tiến tới","forward"),("Tải lại","reload"),("Cuộn lên","up"),("Cuộn xuống","down")]{
+      if ui.button(label).clicked(){self.status=match capture::browser_command(handle,command){Ok(())=>"Đã gửi lệnh tới cửa sổ nguồn".into(),Err(e)=>e};}
+     }
+     if ui.button("Đóng nguồn web").clicked()&&rfd::MessageDialog::new().set_title("Đóng cửa sổ").set_description("Đóng cửa sổ Chromium đang trình chiếu?").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{
+      self.status=match capture::browser_command(handle,"close"){Ok(())=>"Đã gửi yêu cầu đóng".into(),Err(e)=>e};
+     }
+    });
+   }
    #[cfg(windows)] if let Some(path)=self.pdf_path.clone(){
     ui.horizontal(|ui|{
      let mut page=self.pdf_index+1;
