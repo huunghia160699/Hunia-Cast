@@ -22,5 +22,18 @@ impl eframe::App for Cast {
  }
 }
 fn main() -> eframe::Result<()> {
- eframe::run_native("Hunia Cast Native", eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([1200.0,800.0]), ..Default::default() }, Box::new(|_| Ok(Box::new(Cast::default()))))
+ eframe::run_native("Hunia Cast Native", eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([1200.0,800.0]), ..Default::default() }, Box::new(|cc| {
+  let mut fonts = egui::FontDefinitions::default();
+  let root = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+  for name in ["segoeui.ttf", "arial.ttf"] {
+   if let Ok(bytes) = std::fs::read(std::path::PathBuf::from(&root).join("Fonts").join(name)) {
+    fonts.font_data.insert("windows-ui".into(), egui::FontData::from_owned(bytes).into());
+    fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "windows-ui".into());
+    fonts.families.entry(egui::FontFamily::Monospace).or_default().push("windows-ui".into());
+    break;
+   }
+  }
+  cc.egui_ctx.set_fonts(fonts);
+  Ok(Box::new(Cast::default()))
+ }))
 }
