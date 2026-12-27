@@ -5,7 +5,7 @@ use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String }
+struct Cast { files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn load() -> Self {
@@ -88,13 +88,42 @@ impl eframe::App for Cast {
   egui::TopBottomPanel::bottom("mixer").exact_height(mixer_height).resizable(false).show(ctx,|ui|{ui.heading("Âm thanh nhanh / Mixer");ui.label("Đang chuyển đổi engine âm thanh.");});
   egui::CentralPanel::default().show(ctx,|ui|{
    ui.horizontal(|ui|{ui.heading("Màn hình trình chiếu");ui.selectable_value(&mut self.widescreen,false,"4:3");ui.selectable_value(&mut self.widescreen,true,"16:9");});
+   ui.horizontal_wrapped(|ui| {
+    if ui.button("Chiếu").clicked() { if let Some(t)=self.preview.clone(){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;} else {self.status="Chọn ảnh để trình chiếu".into();} }
+    if ui.button("Kiểm tra").clicked(){self.output_open=true;self.test=true;self.blackout=false;}
+    if ui.button("Màn đen").clicked(){self.blackout=!self.blackout;}
+    if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false;}
+   });
    let ratio=if self.widescreen{16.0/9.0}else{4.0/3.0};
    let (area,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),(ui.available_height()-45.0).max(0.0)),egui::Sense::hover());
    let width=area.width().min(area.height()*ratio);
-   ui.painter().rect_filled(egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio)),2.0,egui::Color32::BLACK);
-   ui.label("Engine trình chiếu chưa được kết nối.");
+   let rect=egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio));
+   paint_output(ui,rect,self.live.as_ref(),self.blackout,self.test);
+   ui.label(if self.output_open {"Đang mở cửa sổ trình chiếu"} else {"Chưa trình chiếu"});
    if !self.status.is_empty(){ui.label(&self.status);}
   });
+  if self.output_open {
+   let live=self.live.clone(); let black=self.blackout; let test=self.test;
+   let mut closed=false;
+   ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_inner_size([960.0,540.0]),|ctx,_|{
+    closed=ctx.input(|i|i.viewport().close_requested());
+    if ctx.input(|i|i.key_pressed(egui::Key::F11)){let full=ctx.input(|i|i.viewport().fullscreen.unwrap_or(false));ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));}
+    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{paint_output(ui,ui.available_rect_before_wrap(),live.as_ref(),black,test);});
+   });
+   if closed {self.output_open=false;}
+  }
+ }
+}
+fn paint_output(ui:&egui::Ui,rect:egui::Rect,live:Option<&egui::TextureHandle>,black:bool,test:bool){
+ let p=ui.painter();p.rect_filled(rect,0.0,egui::Color32::BLACK);
+ if black{return;}
+ if test {
+  let colors=[egui::Color32::WHITE,egui::Color32::YELLOW,egui::Color32::LIGHT_BLUE,egui::Color32::GREEN,egui::Color32::LIGHT_RED,egui::Color32::RED,egui::Color32::BLUE];
+  for (i,c) in colors.iter().enumerate(){let w=rect.width()/7.0;p.rect_filled(egui::Rect::from_min_size(rect.min+egui::vec2(i as f32*w,0.0),egui::vec2(w,rect.height()*0.75)),0.0,*c);}
+  p.text(egui::pos2(rect.center().x,rect.bottom()-rect.height()*0.12),egui::Align2::CENTER_CENTER,"HUNIA CAST",egui::FontId::proportional(24.0),egui::Color32::WHITE);
+ }else if let Some(t)=live {
+  let size=t.size_vec2();let scale=(rect.width()/size.x).min(rect.height()/size.y);
+  p.image(t.id(),egui::Rect::from_center_size(rect.center(),size*scale),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
  }
 }
 fn main() -> eframe::Result<()> {
