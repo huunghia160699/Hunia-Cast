@@ -1,0 +1,18 @@
+name: Native Windows Check
+on:
+  push:
+    branches: [rust-native]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - run: cargo check --manifest-path native/Cargo.toml
+      - run: cargo test --manifest-path native/Cargo.toml
