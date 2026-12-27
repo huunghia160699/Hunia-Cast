@@ -90,3 +90,27 @@ fn object(target:&IDispatch,name:&str,flags:DISPATCH_FLAGS,args:Vec<VARIANT>)->R
     let unknown=IUnknown::try_from(&value)?;
     unknown.cast()
 }
+
+pub struct Thumbnail {rx:std::sync::mpsc::Receiver<Option<eframe::egui::ColorImage>>}
+impl Thumbnail {
+ pub fn start(path:std::path::PathBuf)->Self{
+  let (tx,rx)=std::sync::mpsc::sync_channel(1);
+  std::thread::spawn(move||{
+   static SERIAL:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(0);
+   let temp=std::env::temp_dir().join(format!("hunia-ppt-{}-{}.png",std::process::id(),SERIAL.fetch_add(1,std::sync::atomic::Ordering::Relaxed)));
+   let result=(||->Option<eframe::egui::ColorImage>{
+    let mut session=PowerPoint::connect().ok()?;
+    // Open an untitled copy, never the live presentation itself.
+    let presentations=object(session.application.as_ref()?,"Presentations",DISPATCH_PROPERTYGET,vec![]).ok()?;
+    session.presentation=Some(object(&presentations,"Open",DISPATCH_METHOD,vec![VARIANT::from(0i32),VARIANT::from(-1i32),VARIANT::from(-1i32),VARIANT::from(BSTR::from(path.to_string_lossy().as_ref()))]).ok()?);
+    let slides=object(session.presentation.as_ref()?,"Slides",DISPATCH_PROPERTYGET,vec![]).ok()?;
+    let slide=object(&slides,"Item",DISPATCH_METHOD|DISPATCH_PROPERTYGET,vec![VARIANT::from(1i32)]).ok()?;
+    invoke(&slide,"Export",DISPATCH_METHOD,vec![VARIANT::from(640i32),VARIANT::from(BSTR::from("PNG")),VARIANT::from(BSTR::from(temp.to_string_lossy().as_ref()))]).ok()?;
+    let img=image::open(&temp).ok()?.thumbnail(640,480).to_rgba8();
+    Some(eframe::egui::ColorImage::from_rgba_unmultiplied([img.width() as usize,img.height() as usize],img.as_raw()))
+   })();
+   let _=std::fs::remove_file(temp);let _=tx.send(result);
+  });Self{rx}
+ }
+ pub fn poll(&self)->Option<Option<eframe::egui::ColorImage>>{match self.rx.try_recv(){Ok(v)=>Some(v),Err(std::sync::mpsc::TryRecvError::Disconnected)=>Some(None),_=>None}}
+}
