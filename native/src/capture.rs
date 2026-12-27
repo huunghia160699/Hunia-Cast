@@ -24,7 +24,7 @@ pub fn windows() -> Vec<WindowSource> {
         }
         1
     }
-    let mut list=Vec::new();
+    let mut list:Vec<WindowSource>=Vec::new();
     unsafe { EnumWindows(Some(visit),&mut list as *mut Vec<WindowSource> as LPARAM); }
     list.sort_by_key(|w|w.title.to_lowercase());
     list
@@ -35,7 +35,7 @@ use windows_capture::{
  capture::{Context,GraphicsCaptureApiHandler},
  frame::Frame,
  graphics_capture_api::InternalCaptureControl,
- settings::{Settings,CursorCaptureSettings,DrawBorderSettings,ColorFormat},
+ settings::{Settings,CursorCaptureSettings,DrawBorderSettings,SecondaryWindowSettings,MinimumUpdateIntervalSettings,DirtyRegionSettings,ColorFormat},
  window::Window,
 };
 pub struct CapturedFrame {pub width:u32,pub height:u32,pub rgba:Vec<u8>}
@@ -69,7 +69,7 @@ impl Capture {
   std::thread::spawn(move||{
    let result=(||->Result<(),Box<dyn std::error::Error+Send+Sync>>{
     let window=Window::from_name(&title)?;
-    let settings=Settings::new(window,CursorCaptureSettings::WithoutCursor,DrawBorderSettings::Default,ColorFormat::Rgba8,flags);
+    let settings=Settings::new(window,CursorCaptureSettings::WithoutCursor,DrawBorderSettings::Default,SecondaryWindowSettings::Default,MinimumUpdateIntervalSettings::Default,DirtyRegionSettings::Default,ColorFormat::Rgba8,flags);
     Handler::start(settings)?;
     Ok(())
    })();
