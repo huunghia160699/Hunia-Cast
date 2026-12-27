@@ -12,23 +12,45 @@ use std::path::PathBuf;
 struct Cue { path: PathBuf, name: String }
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct SourceLibrary { entries: Vec<Cue> }
+#[derive(Clone, Serialize, Deserialize)]
+struct Scenario {name:String, cues:Vec<Cue>}
+#[derive(Default, Serialize, Deserialize)]
+struct ScenarioBook {active:usize, entries:Vec<Scenario>}
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn library_path()->PathBuf{Self::state_path().with_file_name("library.json")}
+ fn book_path()->PathBuf{Self::state_path().with_file_name("scenarios.json")}
+ fn switch_scenario(&mut self,index:usize){
+  if index>=self.book.entries.len(){return;}
+  self.book.entries[self.book.active].cues=self.files.clone();
+  self.book.active=index;
+  self.files=self.book.entries[index].cues.clone();
+  self.selected=if self.files.is_empty(){None}else{Some(0)};
+  #[cfg(windows)]{self.selected_window=None;}
+  self.save();
+ }
  fn load() -> Self {
   let files:Vec<Cue> = std::fs::read(Self::state_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
   let monitors = monitors();
   let monitor = monitors.iter().position(|m| !m.primary).unwrap_or(0);
   let mut library:SourceLibrary=std::fs::read(Self::library_path()).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();
   for cue in &files{if !library.entries.iter().any(|c|c.path==cue.path){library.entries.push(cue.clone());}}
-  Self { files, library, soundboard: soundboard::Soundboard::load(), widescreen: true, monitors, monitor, full: true, ..Default::default() }
+  let mut book:ScenarioBook=std::fs::read(Self::book_path()).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();
+  if book.entries.is_empty(){book.entries.push(Scenario{name:"Kịch bản mặc định".into(),cues:files});}
+  book.active=book.active.min(book.entries.len()-1);
+  let files=book.entries[book.active].cues.clone();
+  for scenario in &book.entries{for cue in &scenario.cues{if !library.entries.iter().any(|c|c.path==cue.path){library.entries.push(cue.clone());}}}
+  let selected=if files.is_empty(){None}else{Some(0)};
+  Self { files, library, book, selected, soundboard: soundboard::Soundboard::load(), widescreen: true, monitors, monitor, full: true, ..Default::default() }
  }
  fn save(&mut self) {
+  self.book.entries[self.book.active].cues=self.files.clone();
   let p = Self::state_path();
   let result = (|| -> Result<(), Box<dyn std::error::Error>> {
    if let Some(dir) = p.parent() { std::fs::create_dir_all(dir)?; }
+   std::fs::write(Self::book_path(),serde_json::to_vec_pretty(&self.book)?)?;
    std::fs::write(&p, serde_json::to_vec_pretty(&self.files)?)?;
    std::fs::write(Self::library_path(),serde_json::to_vec_pretty(&self.library)?)?;
    Ok(())
@@ -110,6 +132,21 @@ impl eframe::App for Cast {
     }
    }
    ui.separator(); ui.heading("Kịch bản sự kiện");
+   let mut target=self.book.active;
+   egui::ComboBox::from_id_salt("scenario-book").selected_text(&self.book.entries[self.book.active].name).show_ui(ui,|ui|{
+    for (i,s) in self.book.entries.iter().enumerate(){ui.selectable_value(&mut target,i,&s.name);}
+   });
+   if target!=self.book.active{self.switch_scenario(target);}
+   if ui.text_edit_singleline(&mut self.book.entries[self.book.active].name).changed(){self.save();}
+   ui.horizontal_wrapped(|ui|{
+    if ui.button("+ Mới").clicked(){self.book.entries.push(Scenario{name:format!("Kịch bản {}",self.book.entries.len()+1),cues:Vec::new()});self.switch_scenario(self.book.entries.len()-1);}
+    if ui.button("Sao chép").clicked(){let name=format!("{} - Bản sao",self.book.entries[self.book.active].name);self.book.entries.push(Scenario{name,cues:self.files.clone()});self.switch_scenario(self.book.entries.len()-1);}
+    if ui.add_enabled(self.book.entries.len()>1,egui::Button::new("Xóa kịch bản")).clicked(){
+     if rfd::MessageDialog::new().set_title("Xóa kịch bản").set_description("Xóa kịch bản đang chọn? Tệp gốc không bị xóa.").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{
+      self.book.entries.remove(self.book.active);self.book.active=self.book.active.min(self.book.entries.len()-1);self.files=self.book.entries[self.book.active].cues.clone();self.selected=if self.files.is_empty(){None}else{Some(0)};#[cfg(windows)]{self.selected_window=None;}self.save();
+     }
+    }
+   });
    ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Tìm kiếm"));
    if ui.button("+ Thêm tệp").clicked() {
     if let Some(paths) = rfd::FileDialog::new().pick_files() { self.add(paths); }
