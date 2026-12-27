@@ -16,8 +16,10 @@ struct SourceLibrary { entries: Vec<Cue> }
 struct Scenario {name:String, cues:Vec<Cue>}
 #[derive(Default, Serialize, Deserialize)]
 struct ScenarioBook {active:usize, entries:Vec<Scenario>}
+#[derive(Clone,Copy,Default,PartialEq,Eq)]
+enum FitMode{#[default] Fit,Fill,Stretch}
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn library_path()->PathBuf{Self::state_path().with_file_name("library.json")}
@@ -103,6 +105,20 @@ impl Cast {
 }
 impl eframe::App for Cast {
  fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+  ctx.request_repaint_after(std::time::Duration::from_secs(1));
+  if self.monitor_tick.is_none_or(|t|t.elapsed()>=std::time::Duration::from_secs(1)){
+   self.monitor_tick=Some(std::time::Instant::now());
+   let old=self.monitors.get(self.monitor).map(|m|m.id);
+   let fresh=monitors();
+   self.monitor=old.and_then(|id|fresh.iter().position(|m|m.id==id)).unwrap_or(usize::MAX);
+   if self.monitor==usize::MAX{
+    if self.output_open{self.output_open=false;self.live=None;#[cfg(windows)]{self.player=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}}
+    #[cfg(windows)]{self.ppt=None;}
+    self.monitor=fresh.iter().position(|m|!m.primary).unwrap_or(0);
+    if old.is_some(){self.status="Màn hình đã thay đổi; hãy kiểm tra và chiếu lại.".into();}
+   }
+   self.monitors=fresh;
+  }
   let dropped = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>());
   if !dropped.is_empty() { self.add(dropped); }
   self.refresh_preview(ctx);
@@ -287,7 +303,7 @@ impl eframe::App for Cast {
    self.soundboard.show(ui, &mut self.audio, &mut self.status);
   });
   egui::CentralPanel::default().show(ctx,|ui|{
-   ui.horizontal(|ui|{ui.heading("Màn hình trình chiếu");ui.selectable_value(&mut self.widescreen,false,"4:3");ui.selectable_value(&mut self.widescreen,true,"16:9");});
+   ui.horizontal(|ui|{ui.heading("Màn hình trình chiếu");ui.selectable_value(&mut self.widescreen,false,"4:3");ui.selectable_value(&mut self.widescreen,true,"16:9");ui.separator();ui.selectable_value(&mut self.fit_mode,FitMode::Fit,"Fit");ui.selectable_value(&mut self.fit_mode,FitMode::Fill,"Fill");ui.selectable_value(&mut self.fit_mode,FitMode::Stretch,"Stretch");});
    ui.horizontal(|ui| {
     egui::ComboBox::from_id_salt("monitor").selected_text(self.monitors.get(self.monitor).map(|m|m.label.as_str()).unwrap_or("Không có màn hình")).show_ui(ui,|ui|{for (i,m) in self.monitors.iter().enumerate(){ui.selectable_value(&mut self.monitor,i,&m.label);}});
     if ui.button("Làm mới").clicked(){self.monitors=monitors();self.monitor=self.monitors.iter().position(|m|!m.primary).unwrap_or(0);}
@@ -369,7 +385,7 @@ impl eframe::App for Cast {
    let (area,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),(ui.available_height()-45.0).max(0.0)),egui::Sense::hover());
    let width=area.width().min(area.height()*ratio);
    let rect=egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio));
-   paint_output(ui,rect,self.live.as_ref(),self.blackout,self.test);
+   paint_output(ui,rect,self.live.as_ref(),self.blackout,self.test,self.fit_mode);
    let mut active=self.output_open;
    #[cfg(windows)] {active|=self.ppt.is_some();}
    ui.label(if active {"Đang trình chiếu"} else {"Chưa trình chiếu"});
@@ -380,12 +396,12 @@ impl eframe::App for Cast {
    let scale=ctx.pixels_per_point();
    let pos=egui::pos2(m.x as f32/scale,m.y as f32/scale);
    let full=self.full;
-   let live=self.live.clone(); let black=self.blackout; let test=self.test;
+   let live=self.live.clone(); let black=self.blackout; let test=self.test;let mode=self.fit_mode;let ratio=if self.widescreen{16.0/9.0}else{4.0/3.0};
    let mut closed=false;
    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_position(pos).with_inner_size([960.0,540.0]).with_fullscreen(full),|ctx,_|{
     closed=ctx.input(|i|i.viewport().close_requested());
     if ctx.input(|i|i.key_pressed(egui::Key::F11)){self.full=!self.full;}
-    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{paint_output(ui,ui.available_rect_before_wrap(),live.as_ref(),black,test);});
+    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{let area=ui.available_rect_before_wrap();let w=area.width().min(area.height()*ratio);let rect=egui::Rect::from_center_size(area.center(),egui::vec2(w,w/ratio));paint_output(ui,rect,live.as_ref(),black,test,mode);});
    });
    if closed {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
   } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
@@ -427,7 +443,7 @@ fn source_kind(path:&std::path::Path)->&'static str{
  "png"|"jpg"|"jpeg"|"bmp"|"webp"=>"Ảnh","mp4"|"wmv"|"avi"|"mov"|"m4v"=>"Video","ppt"|"pptx"|"pps"|"ppsx"=>"PPT","pdf"=>"PDF","mp3"|"wav"|"flac"=>"Audio",_=>"Tệp"}
 }
 #[derive(Clone)]
-struct Monitor { x:i32,y:i32,w:i32,h:i32,primary:bool,label:String }
+struct Monitor { id:usize,x:i32,y:i32,w:i32,h:i32,primary:bool,label:String }
 #[cfg(windows)]
 fn monitors()->Vec<Monitor>{
  use windows_sys::Win32::{Foundation::{RECT,LPARAM,BOOL},Graphics::Gdi::{EnumDisplayMonitors,GetMonitorInfoW,HMONITOR,HDC,MONITORINFO}};
@@ -436,7 +452,7 @@ fn monitors()->Vec<Monitor>{
   let mut info:MONITORINFO=std::mem::zeroed();info.cbSize=std::mem::size_of::<MONITORINFO>() as u32;
   if GetMonitorInfoW(h,&mut info)!=0 {
    let r=info.rcMonitor;let primary=info.dwFlags&1!=0;
-   list.push(Monitor{x:r.left,y:r.top,w:r.right-r.left,h:r.bottom-r.top,primary,label:format!("Màn hình {} · {}×{}{}",list.len()+1,r.right-r.left,r.bottom-r.top,if primary{" (Chính)"}else{""})});
+   list.push(Monitor{id:h as usize,x:r.left,y:r.top,w:r.right-r.left,h:r.bottom-r.top,primary,label:format!("Màn hình {} · {}×{}{}",list.len()+1,r.right-r.left,r.bottom-r.top,if primary{" (Chính)"}else{""})});
   }
   1
  }
@@ -446,7 +462,7 @@ fn monitors()->Vec<Monitor>{
 }
 #[cfg(not(windows))]
 fn monitors()->Vec<Monitor>{Vec::new()}
-fn paint_output(ui:&egui::Ui,rect:egui::Rect,live:Option<&egui::TextureHandle>,black:bool,test:bool){
+fn paint_output(ui:&egui::Ui,rect:egui::Rect,live:Option<&egui::TextureHandle>,black:bool,test:bool,mode:FitMode){
  let p=ui.painter();p.rect_filled(rect,0.0,egui::Color32::BLACK);
  if black{return;}
  if test {
@@ -454,8 +470,9 @@ fn paint_output(ui:&egui::Ui,rect:egui::Rect,live:Option<&egui::TextureHandle>,b
   for (i,c) in colors.iter().enumerate(){let w=rect.width()/7.0;p.rect_filled(egui::Rect::from_min_size(rect.min+egui::vec2(i as f32*w,0.0),egui::vec2(w,rect.height()*0.75)),0.0,*c);}
   p.text(egui::pos2(rect.center().x,rect.bottom()-rect.height()*0.12),egui::Align2::CENTER_CENTER,"HUNIA CAST",egui::FontId::proportional(24.0),egui::Color32::WHITE);
  }else if let Some(t)=live {
-  let size=t.size_vec2();let scale=(rect.width()/size.x).min(rect.height()/size.y);
-  p.image(t.id(),egui::Rect::from_center_size(rect.center(),size*scale),egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
+  let size=t.size_vec2();let sx=rect.width()/size.x;let sy=rect.height()/size.y;
+  let target=match mode{FitMode::Fit=>egui::Rect::from_center_size(rect.center(),size*sx.min(sy)),FitMode::Fill=>egui::Rect::from_center_size(rect.center(),size*sx.max(sy)),FitMode::Stretch=>rect};
+  p.with_clip_rect(rect).image(t.id(),target,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
  }
 }
 fn main() -> eframe::Result<()> {
