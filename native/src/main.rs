@@ -17,7 +17,7 @@ struct Scenario {name:String, cues:Vec<Cue>}
 #[derive(Default, Serialize, Deserialize)]
 struct ScenarioBook {active:usize, entries:Vec<Scenario>}
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn library_path()->PathBuf{Self::state_path().with_file_name("library.json")}
@@ -62,6 +62,15 @@ impl Cast {
   for path in paths { if path.is_file() { let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned(); let cue=Cue{path,name};if !self.library.entries.iter().any(|c|c.path==cue.path){self.library.entries.push(cue.clone());}self.files.push(cue); } }
   if self.selected.is_none() && !self.files.is_empty() { self.selected = Some(0); }
   self.save();
+ }
+ fn add_website(&mut self){
+  let url=self.website_url.trim().to_owned();
+  if !valid_website(&url){self.status="Chỉ hỗ trợ địa chỉ HTTP hoặc HTTPS hợp lệ.".into();return;}
+  let cue=Cue{path:PathBuf::from(&url),name:url.clone()};
+  if !self.library.entries.iter().any(|c|c.path==cue.path){self.library.entries.push(cue.clone());}
+  self.files.push(cue);self.selected=Some(self.files.len()-1);
+  #[cfg(windows)]{self.selected_window=None;}
+  self.website_url.clear();self.save();
  }
  fn refresh_preview(&mut self, ctx: &egui::Context) {
   let path = self.selected.and_then(|i| self.files.get(i)).map(|c| c.path.clone());
@@ -189,6 +198,15 @@ impl eframe::App for Cast {
    if ui.button("+ Thêm tệp").clicked() {
     if let Some(paths) = rfd::FileDialog::new().pick_files() { self.add(paths); }
    }
+   ui.horizontal(|ui|{
+    ui.add(egui::TextEdit::singleline(&mut self.website_url).hint_text("https://...").desired_width((ui.available_width()-45.0).max(60.0)));
+    if ui.button("+ Web").clicked(){self.add_website();}
+   });
+   if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
+    if ui.button("Mở website").clicked(){
+     if let Err(e)=open_website(&url){self.status=e;}else{self.status="Chọn cửa sổ trình duyệt để xem trước và chiếu.".into();}
+    }
+   }
    if ui.button(if self.library_open{"Ẩn thư viện"}else{"Thư viện tệp"}).clicked(){self.library_open=!self.library_open;}
    if self.library_open{
     let mut append=None;
@@ -204,7 +222,7 @@ impl eframe::App for Cast {
    egui::ScrollArea::vertical().max_height((ui.available_height()-120.0).max(40.0)).show(ui, |ui| {
     for (i,c) in self.files.iter().enumerate() {
      if !c.name.to_lowercase().contains(&self.query.to_lowercase()) { continue; }
-     let label = format!("{}. [{}] {}{}",i+1,source_kind(&c.path),c.name,if c.path.exists(){""}else{" (Thiếu tệp)"});
+     let label = format!("{}. [{}] {}{}",i+1,source_kind(&c.path),c.name,if c.path.exists()||valid_website(&c.path.to_string_lossy()){""}else{" (Thiếu tệp)"});
      let response=ui.add(egui::Button::new(label).selected(self.selected==Some(i)).sense(egui::Sense::click_and_drag()));
      if response.clicked()||response.double_clicked(){self.selected=Some(i);#[cfg(windows)]{self.selected_window=None;}}
      if response.double_clicked(){self.project_requested=true;}
@@ -252,6 +270,11 @@ impl eframe::App for Cast {
     if ui.button("Chiếu").clicked() || std::mem::take(&mut self.project_requested) {
      self.project_requested=false;
      self.refresh_preview(ctx);
+     #[cfg(windows)] if self.selected_window.is_none(){
+      if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
+       self.status=match open_website(&url){Ok(())=>"Website đã mở. Chọn cửa sổ trình duyệt rồi nhấn Chiếu.".into(),Err(e)=>e};return;
+      }
+     }
      if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
       #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
       #[cfg(windows)] if let Some(handle)=self.selected_window {
@@ -331,7 +354,26 @@ impl eframe::App for Cast {
   } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
  }
 }
+fn valid_website(url:&str)->bool{
+ let rest=url.strip_prefix("https://").or_else(||url.strip_prefix("http://"));
+ rest.is_some_and(|s|!s.is_empty()&&!s.starts_with('/')&&!s.chars().any(|c|c.is_whitespace()||c.is_control()))
+}
+fn open_website(url:&str)->Result<(),String>{
+ if !valid_website(url){return Err("URL không hợp lệ".into());}
+ #[cfg(windows)]{
+  use std::os::windows::ffi::OsStrExt;
+  let wide:Vec<u16>=std::ffi::OsStr::new(url).encode_wide().chain(Some(0)).collect();
+  // Use the Windows URL handler without passing through a command shell.
+  let result=unsafe{ShellExecuteW(std::ptr::null_mut(),std::ptr::null(),wide.as_ptr(),std::ptr::null(),std::ptr::null(),1)};
+  if result<=32{return Err(format!("Không mở được website: {result}"));}Ok(())
+ }
+ #[cfg(not(windows))]{Err("Chỉ hỗ trợ Windows".into())}
+}
+#[cfg(windows)]
+#[link(name="shell32")]
+extern "system"{fn ShellExecuteW(hwnd:*mut std::ffi::c_void,operation:*const u16,file:*const u16,parameters:*const u16,directory:*const u16,show:i32)->isize;}
 fn source_kind(path:&std::path::Path)->&'static str{
+ if valid_website(&path.to_string_lossy()){return "Web";}
  match path.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str(){
  "png"|"jpg"|"jpeg"|"bmp"|"webp"=>"Ảnh","mp4"|"wmv"|"avi"|"mov"|"m4v"=>"Video","ppt"|"pptx"|"pps"|"ppsx"=>"PPT","pdf"=>"PDF","mp3"|"wav"|"flac"=>"Audio",_=>"Tệp"}
 }
