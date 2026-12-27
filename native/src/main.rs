@@ -21,7 +21,7 @@ enum FitMode{#[default] Fit,Fill,Stretch}
 #[derive(Clone,Copy,Default,PartialEq,Eq)]
 enum Transition{#[default] Cut,Fade,Dissolve}
 #[derive(Default)]
-struct Cast { ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 impl Cast {
  fn accept_frame(&mut self,frame:egui::TextureHandle){
   if self.awaiting_frame{self.previous=if self.transition!=Transition::Cut&&!self.blackout&&!self.test{self.live.clone()}else{None};self.transition_start=self.previous.as_ref().map(|_|std::time::Instant::now());self.awaiting_frame=false;self.blackout=false;self.test=false;}
@@ -174,6 +174,17 @@ impl eframe::App for Cast {
     }
     }
     if cap.ended(){self.preview_capture=None;}
+   }
+  }
+  #[cfg(windows)] {
+   if self.ppt.is_none(){self.ppt_live_capture=None;self.ppt_live_texture=None;}
+   else if let Some(cap)=&self.ppt_live_capture{
+    ctx.request_repaint_after(std::time::Duration::from_millis(33));
+    if let Some(frame)=cap.take_frame(){
+     let image=egui::ColorImage::from_rgba_unmultiplied([frame.width as usize,frame.height as usize],&frame.rgba);
+     if let Some(t)=&mut self.ppt_live_texture{t.set(image,egui::TextureOptions::LINEAR);}else{self.ppt_live_texture=Some(ctx.load_texture("ppt-live",image,egui::TextureOptions::LINEAR));}
+    }
+    if cap.ended(){self.ppt_live_capture=None;self.ppt_live_texture=None;}
    }
   }
   self.soundboard.shortcuts(ctx, &mut self.audio, &mut self.status);
@@ -345,7 +356,7 @@ impl eframe::App for Cast {
         }else if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){
          self.output_open=false;self.live=None;
          let result=(||->windows::core::Result<powerpoint::PowerPoint>{let mut session=powerpoint::PowerPoint::connect()?;session.open(&c.path)?;session.run()?;let monitor=&self.monitors[self.monitor];session.place(monitor.x,monitor.y,monitor.w,monitor.h)?;Ok(session)})();
-         match result{Ok(session)=>{self.ppt=Some(session);self.blackout=false;self.ppt_poll=None;self.ppt_page=1;self.ppt_count=0;self.status="PowerPoint đã gửi yêu cầu định vị trên màn hình phụ.".into();},Err(e)=>self.status=format!("Lỗi PowerPoint: {e}")}
+         match result{Ok(session)=>{self.ppt_live_texture=None;self.ppt_live_capture=session.hwnd().ok().map(capture::Capture::start);self.ppt=Some(session);self.blackout=false;self.ppt_poll=None;self.ppt_page=1;self.ppt_count=0;self.status="PowerPoint đã gửi yêu cầu định vị trên màn hình phụ.".into();},Err(e)=>self.status=format!("Lỗi PowerPoint: {e}")}
 
         }else{self.status="Nguồn chưa được hỗ trợ".into();}
        }
@@ -406,7 +417,9 @@ impl eframe::App for Cast {
    let (area,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),(ui.available_height()-45.0).max(0.0)),egui::Sense::hover());
    let width=area.width().min(area.height()*ratio);
    let rect=egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio));
-   paint_output(ui,rect,self.live.as_ref(),self.blackout,self.test,self.fit_mode);paint_transition(ui,rect,self.previous.as_ref(),self.transition_start,self.transition,self.fit_mode,self.blackout||self.test);
+   let program=self.live.as_ref();
+   #[cfg(windows)] let program=if self.ppt.is_some(){self.ppt_live_texture.as_ref()}else{program};
+   paint_output(ui,rect,program,self.blackout,self.test,self.fit_mode);paint_transition(ui,rect,self.previous.as_ref(),self.transition_start,self.transition,self.fit_mode,self.blackout||self.test);
    let mut active=self.output_open;
    #[cfg(windows)] {active|=self.ppt.is_some();}
    ui.label(if self.awaiting_frame&&active {"Đang tải nguồn mới"}else if active {"Đang trình chiếu"} else {"Chưa trình chiếu"});
