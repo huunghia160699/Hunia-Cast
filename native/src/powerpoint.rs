@@ -52,6 +52,11 @@ impl PowerPoint {
         }
         Ok(())
     }
+    pub fn hwnd(&self)->Result<usize>{
+        let window=self.window.as_ref().ok_or_else(||windows::core::Error::from_hresult(windows::core::HRESULT(0x80004005u32 as i32)))?;
+        let value=invoke(window,"HWND",DISPATCH_PROPERTYGET,vec![])?;
+        Ok(i64::try_from(&value).or_else(|_|i32::try_from(&value).map(i64::from))? as usize)
+    }
     pub fn slide_info(&self)->Result<(i32,i32)>{
         let view=self.view.as_ref().ok_or_else(||windows::core::Error::from_hresult(windows::core::HRESULT(0x80004005u32 as i32)))?;
         let presentation=self.presentation.as_ref().ok_or_else(||windows::core::Error::from_hresult(windows::core::HRESULT(0x80004005u32 as i32)))?;
