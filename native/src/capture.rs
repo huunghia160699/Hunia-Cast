@@ -86,3 +86,18 @@ impl Capture {
  pub fn ended(&self)->bool{self.stop.load(Ordering::Relaxed)}
 }
 impl Drop for Capture{fn drop(&mut self){self.stop.store(true,Ordering::Relaxed);}}
+
+pub fn browser_command(handle:usize,command:&str)->Result<(),String>{
+ use windows_sys::Win32::UI::WindowsAndMessaging::{IsWindow,GetClassNameW,PostMessageW,WM_KEYDOWN,WM_KEYUP,WM_SYSKEYDOWN,WM_SYSKEYUP,WM_CLOSE};
+ let hwnd=handle as HWND;
+ unsafe{
+  if IsWindow(hwnd)==0{return Err("Cửa sổ đã đóng".into());}
+  let mut class=[0u16;128];let n=GetClassNameW(hwnd,class.as_mut_ptr(),128);
+  if n<=0||!String::from_utf16_lossy(&class[..n as usize]).starts_with("Chrome_WidgetWin_"){return Err("Nguồn không phải cửa sổ Chromium".into());}
+  if command=="close"{if PostMessageW(hwnd,WM_CLOSE,0,0)==0{return Err("Không gửi được lệnh đóng".into());}return Ok(());}
+  let (key,system)=match command{"reload"=>(0x74,false),"back"=>(0xA6,false),"forward"=>(0xA7,false),"up"=>(0x21,false),"down"=>(0x22,false),_=>return Err("Lệnh không hợp lệ".into())};
+  let (down,up)=if system{(WM_SYSKEYDOWN,WM_SYSKEYUP)}else{(WM_KEYDOWN,WM_KEYUP)};
+  if PostMessageW(hwnd,down,key,1)==0||PostMessageW(hwnd,up,key,0xC0000001u32 as i32 as isize)==0{return Err("Không gửi được lệnh".into());}
+ }
+ Ok(())
+}
