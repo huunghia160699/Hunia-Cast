@@ -5,12 +5,14 @@ use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool }
+struct Cast { files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn load() -> Self {
   let files = std::fs::read(Self::state_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-  Self { files, widescreen: true, ..Default::default() }
+  let monitors = monitors();
+  let monitor = monitors.iter().position(|m| !m.primary).unwrap_or(0);
+  Self { files, widescreen: true, monitors, monitor, full: true, ..Default::default() }
  }
  fn save(&mut self) {
   let p = Self::state_path();
@@ -34,7 +36,7 @@ impl Cast {
    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "webp") {
     match image::open(&path) {
-     Ok(img) => { let img = img.thumbnail(1024, 1024).to_rgba8(); let size = [img.width() as usize,img.height() as usize]; self.preview = Some(ctx.load_texture("selected-image",egui::ColorImage::from_rgba_unmultiplied(size,img.as_raw()),egui::TextureOptions::LINEAR)); }
+     Ok(img) => { let img = img.thumbnail(3840, 3840).to_rgba8(); let size = [img.width() as usize,img.height() as usize]; self.preview = Some(ctx.load_texture("selected-image",egui::ColorImage::from_rgba_unmultiplied(size,img.as_raw()),egui::TextureOptions::LINEAR)); }
      Err(e) => self.status = format!("Không đọc được ảnh: {e}"),
     }
    }
@@ -88,7 +90,12 @@ impl eframe::App for Cast {
   egui::TopBottomPanel::bottom("mixer").exact_height(mixer_height).resizable(false).show(ctx,|ui|{ui.heading("Âm thanh nhanh / Mixer");ui.label("Đang chuyển đổi engine âm thanh.");});
   egui::CentralPanel::default().show(ctx,|ui|{
    ui.horizontal(|ui|{ui.heading("Màn hình trình chiếu");ui.selectable_value(&mut self.widescreen,false,"4:3");ui.selectable_value(&mut self.widescreen,true,"16:9");});
+   ui.horizontal(|ui| {
+    egui::ComboBox::from_id_salt("monitor").selected_text(self.monitors.get(self.monitor).map(|m|m.label.as_str()).unwrap_or("Không có màn hình")).show_ui(ui,|ui|{for (i,m) in self.monitors.iter().enumerate(){ui.selectable_value(&mut self.monitor,i,&m.label);}});
+    if ui.button("Làm mới").clicked(){self.monitors=monitors();self.monitor=self.monitors.iter().position(|m|!m.primary).unwrap_or(0);}
+   });
    ui.horizontal_wrapped(|ui| {
+    if ui.button("Full").clicked(){self.full=!self.full;}
     if ui.button("Chiếu").clicked() { if let Some(t)=self.preview.clone(){self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;} else {self.status="Chọn ảnh để trình chiếu".into();} }
     if ui.button("Kiểm tra").clicked(){self.output_open=true;self.test=true;self.blackout=false;}
     if ui.button("Màn đen").clicked(){self.blackout=!self.blackout;}
@@ -102,18 +109,42 @@ impl eframe::App for Cast {
    ui.label(if self.output_open {"Đang mở cửa sổ trình chiếu"} else {"Chưa trình chiếu"});
    if !self.status.is_empty(){ui.label(&self.status);}
   });
-  if self.output_open {
+  if self.output_open && self.monitors.get(self.monitor).is_some_and(|m| !m.primary) {
+   let m=&self.monitors[self.monitor];
+   let scale=ctx.pixels_per_point();
+   let pos=egui::pos2(m.x as f32/scale,m.y as f32/scale);
+   let full=self.full;
    let live=self.live.clone(); let black=self.blackout; let test=self.test;
    let mut closed=false;
-   ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_inner_size([960.0,540.0]),|ctx,_|{
+   ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_position(pos).with_inner_size([960.0,540.0]).with_fullscreen(full),|ctx,_|{
     closed=ctx.input(|i|i.viewport().close_requested());
-    if ctx.input(|i|i.key_pressed(egui::Key::F11)){let full=ctx.input(|i|i.viewport().fullscreen.unwrap_or(false));ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));}
+    if ctx.input(|i|i.key_pressed(egui::Key::F11)){self.full=!self.full;}
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{paint_output(ui,ui.available_rect_before_wrap(),live.as_ref(),black,test);});
    });
    if closed {self.output_open=false;}
-  }
+  } else if self.output_open {self.output_open=false;self.status="Hãy kết nối và chọn màn hình phụ.".into();}
  }
 }
+#[derive(Clone)]
+struct Monitor { x:i32,y:i32,primary:bool,label:String }
+#[cfg(windows)]
+fn monitors()->Vec<Monitor>{
+ use windows_sys::Win32::{Foundation::{RECT,LPARAM,BOOL},Graphics::Gdi::{EnumDisplayMonitors,GetMonitorInfoW,HMONITOR,HDC,MONITORINFO}};
+ unsafe extern "system" fn callback(h:HMONITOR,_:HDC,_:*mut RECT,data:LPARAM)->BOOL{
+  let list=&mut *(data as *mut Vec<Monitor>);
+  let mut info:MONITORINFO=std::mem::zeroed();info.cbSize=std::mem::size_of::<MONITORINFO>() as u32;
+  if GetMonitorInfoW(h,&mut info)!=0 {
+   let r=info.rcMonitor;let primary=info.dwFlags&1!=0;
+   list.push(Monitor{x:r.left,y:r.top,primary,label:format!("Màn hình {} · {}×{}{}",list.len()+1,r.right-r.left,r.bottom-r.top,if primary{" (Chính)"}else{""})});
+  }
+  1
+ }
+ let mut list=Vec::new();
+ unsafe{EnumDisplayMonitors(std::ptr::null_mut(),std::ptr::null(),Some(callback),&mut list as *mut Vec<Monitor> as LPARAM);}
+ list
+}
+#[cfg(not(windows))]
+fn monitors()->Vec<Monitor>{Vec::new()}
 fn paint_output(ui:&egui::Ui,rect:egui::Rect,live:Option<&egui::TextureHandle>,black:bool,test:bool){
  let p=ui.painter();p.rect_filled(rect,0.0,egui::Color32::BLACK);
  if black{return;}
