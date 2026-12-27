@@ -59,12 +59,28 @@ impl Cast {
   let p = Self::state_path();
   let result = (|| -> Result<(), Box<dyn std::error::Error>> {
    if let Some(dir) = p.parent() { std::fs::create_dir_all(dir)?; }
-   std::fs::write(Self::book_path(),serde_json::to_vec_pretty(&self.book)?)?;
-   std::fs::write(&p, serde_json::to_vec_pretty(&self.files)?)?;
-   std::fs::write(Self::library_path(),serde_json::to_vec_pretty(&self.library)?)?;
+   save_json(&Self::book_path(),&self.book)?;
+   save_json(&p,&self.files)?;
+   save_json(&Self::library_path(),&self.library)?;
    Ok(())
   })();
   if let Err(e) = result { self.status = format!("Không lưu được kịch bản: {e}"); }
+ }
+ fn check_files(&mut self){
+  let missing=self.files.iter().filter(|c|!valid_website(&c.path.to_string_lossy())&&std::fs::File::open(&c.path).is_err()).map(|c|c.name.clone()).collect::<Vec<_>>();
+  self.status=if missing.is_empty(){format!("Đã kiểm tra {} nguồn, không phát hiện tệp thiếu.",self.files.len())}else{format!("Thiếu hoặc không đọc được {} tệp: {}",missing.len(),missing.join(", "))};
+ }
+ fn export_scenario(&mut self){
+  if let Some(path)=rfd::FileDialog::new().add_filter("Hunia Cast JSON",&["json"]).set_file_name("scenario.json").save_file(){
+   let scenario=Scenario{name:self.book.entries[self.book.active].name.clone(),cues:self.files.clone()};
+   self.status=match save_json(&path,&scenario){Ok(())=>"Đã xuất kịch bản".into(),Err(e)=>format!("Lỗi xuất kịch bản: {e}")};
+  }
+ }
+ fn import_scenario(&mut self){
+  if let Some(path)=rfd::FileDialog::new().add_filter("Hunia Cast JSON",&["json"]).pick_file(){
+   let result=(||->Result<Scenario,Box<dyn std::error::Error>>{if std::fs::metadata(&path)?.len()>16*1024*1024{return Err("Tệp kịch bản quá lớn".into());}Ok(serde_json::from_slice(&std::fs::read(path)?)?)})();
+   match result{Ok(scenario)=>{for cue in &scenario.cues{if !self.library.entries.iter().any(|c|c.path==cue.path){self.library.entries.push(cue.clone());}}self.book.entries.push(scenario);self.switch_scenario(self.book.entries.len()-1);self.status="Đã nhập kịch bản".into();},Err(e)=>self.status=format!("Lỗi nhập kịch bản: {e}")}
+  }
  }
  fn add(&mut self, paths: Vec<PathBuf>) {
   for path in paths { if path.is_file() { let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned(); let cue=Cue{path,name};if !self.library.entries.iter().any(|c|c.path==cue.path){self.library.entries.push(cue.clone());}self.files.push(cue); } }
@@ -270,6 +286,7 @@ impl eframe::App for Cast {
     }
    });
    ui.add(egui::TextEdit::singleline(&mut self.query).hint_text("Tìm kiếm"));
+   ui.horizontal_wrapped(|ui|{if ui.button("Nhập").clicked(){self.import_scenario();}if ui.button("Xuất").clicked(){self.export_scenario();}if ui.button("Kiểm tra tệp").clicked(){self.check_files();}});
    if ui.button("+ Thêm tệp").clicked() {
     if let Some(paths) = rfd::FileDialog::new().pick_files() { self.add(paths); }
    }
@@ -453,6 +470,14 @@ impl eframe::App for Cast {
    if closed {self.awaiting_frame=false;self.load_started=None;self.previous=None;self.transition_start=None;self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
   } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
  }
+}
+fn save_json<T:Serialize>(path:&std::path::Path,value:&T)->Result<(),Box<dyn std::error::Error>>{
+ use std::io::Write;
+ let bytes=serde_json::to_vec_pretty(value)?;
+ let temp=path.with_extension("json.tmp");
+ {let mut file=std::fs::File::create(&temp)?;file.write_all(&bytes)?;file.sync_all()?;}
+ std::fs::rename(&temp,path)?;
+ Ok(())
 }
 fn log_error(message:&str){
  use std::io::Write;
