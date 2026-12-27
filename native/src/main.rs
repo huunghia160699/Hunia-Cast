@@ -297,12 +297,12 @@ impl eframe::App for Cast {
      if ui.button("Slide tiếp").clicked(){if let Err(e)=p.next(){self.status=e.to_string();}}
     });
    }
-   #[cfg(windows)] if let Some(p)=&mut self.player {if ui.button(if p.paused {"Phát"}else{"Tạm dừng"}).clicked(){p.toggle();} ui.horizontal(|ui|{
+   #[cfg(windows)] if let Some(p)=&mut self.player {ui.horizontal(|ui|{if ui.button(if p.ended{"Phát lại"}else if p.paused {"Phát"}else{"Tạm dừng"}).clicked(){p.toggle();} if ui.button("Về đầu").clicked(){p.replay();} let mut looping=p.looping;if ui.checkbox(&mut looping,"Lặp").changed(){p.set_loop(looping);}}); ui.horizontal(|ui|{
     let mut pos=p.position;
     let duration=p.duration.max(0.0);
     ui.label(format!("{:02}:{:02}",pos as u64/60,pos as u64%60));
     let response=ui.add_enabled(duration>0.0,egui::Slider::new(&mut pos,0.0..=duration.max(1.0)).show_value(false));
-    if response.changed(){p.seek_to(pos);}
+    if response.drag_stopped() || (response.changed()&&!response.dragged()){p.seek_to(pos);}
     ui.label(format!("{:02}:{:02}",duration as u64/60,duration as u64%60));
    });ui.label(&p.status);}
    let ratio=if self.widescreen{16.0/9.0}else{4.0/3.0};
