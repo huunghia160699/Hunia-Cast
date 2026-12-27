@@ -135,7 +135,7 @@ impl eframe::App for Cast {
    if self.preview_handle!=desired{
 
     self.preview_handle=desired;self.preview_capture=None;self.window_preview_texture=None;
-    if let Some(source)=self.windows.iter().find(|w|Some(w.handle)==desired){self.preview_capture=Some(capture::Capture::start(source.title.clone()));}
+    if let Some(source)=self.windows.iter().find(|w|Some(w.handle)==desired){self.preview_capture=Some(capture::Capture::start(source.handle));}
    }
    if let Some(cap)=&self.preview_capture{
     ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -198,7 +198,7 @@ impl eframe::App for Cast {
     if !self.windows.is_empty(){
      egui::ComboBox::from_id_salt("capture-window").selected_text(self.windows.iter().find(|w|Some(w.handle)==self.selected_window).map(|w|w.title.as_str()).unwrap_or("Chọn cửa sổ")).show_ui(ui,|ui|{
       for w in &self.windows {
-       let label=format!("{}{}",w.title,if w.minimized{" (Thu nhỏ)"}else{""});
+       let label=format!("{}{} · {:X}",w.title,if w.minimized{" (Thu nhỏ)"}else{""},w.handle);
        ui.selectable_value(&mut self.selected_window,Some(w.handle),label);
       }
      });
@@ -306,7 +306,7 @@ impl eframe::App for Cast {
       #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
       #[cfg(windows)] if let Some(handle)=self.selected_window {
        if let Some(source)=capture::windows().into_iter().find(|w|w.handle==handle){
-        self.preview_capture=None;self.preview_handle=None;self.window_preview_texture=None;self.program_handle=Some(handle);self.capture=Some(capture::Capture::start(source.title.clone()));self.output_open=true;self.blackout=false;self.test=false;self.status="Đang kết nối nguồn cửa sổ".into();
+        self.preview_capture=None;self.preview_handle=None;self.window_preview_texture=None;self.program_handle=Some(handle);self.capture=Some(capture::Capture::start(source.handle));self.output_open=true;self.blackout=false;self.test=false;self.status="Đang kết nối nguồn cửa sổ".into();
        }else{self.status="Cửa sổ nguồn không còn tồn tại. Hãy chọn lại.".into();}
        return;
       }
