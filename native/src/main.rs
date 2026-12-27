@@ -1,9 +1,22 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use eframe::egui;
 #[derive(Default)]
-struct Cast { files: Vec<std::path::PathBuf>, selected: Option<usize> }
+struct Cast { files: Vec<std::path::PathBuf>, selected: Option<usize>, initial_size_set: bool }
 impl eframe::App for Cast {
  fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+  if !self.initial_size_set {
+   let monitor = ctx.input(|i| i.viewport().monitor_size);
+   if let Some(size) = monitor {
+    let target = size * (4.0 / 6.0);
+    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(target));
+    if let Some(rect) = ctx.input(|i| i.viewport().outer_rect) {
+     ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(rect.center() - target * 0.5));
+    }
+    self.initial_size_set = true;
+   } else {
+    ctx.request_repaint();
+   }
+  }
   ctx.input(|i| { for f in &i.raw.dropped_files { if let Some(p) = &f.path { self.files.push(p.clone()); } } });
   egui::TopBottomPanel::top("header").show(ctx, |ui| { ui.heading("Hunia Cast · Native Alpha"); });
   egui::SidePanel::left("sources").default_width(220.0).show(ctx, |ui| {
@@ -22,7 +35,7 @@ impl eframe::App for Cast {
  }
 }
 fn main() -> eframe::Result<()> {
- eframe::run_native("Hunia Cast Native", eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([1200.0,800.0]), ..Default::default() }, Box::new(|cc| {
+ eframe::run_native("Hunia Cast Native", eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_inner_size([1200.0,800.0]), centered: true, ..Default::default() }, Box::new(|cc| {
   let mut fonts = egui::FontDefinitions::default();
   let root = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
   for name in ["segoeui.ttf", "arial.ttf"] {
