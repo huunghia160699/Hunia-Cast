@@ -200,7 +200,7 @@ impl eframe::App for Cast {
    ctx.request_repaint_after(std::time::Duration::from_millis(30));
    if let Some(result)=job.poll(){self.preview_video=None;if let Some(image)=result{
     let texture=ctx.load_texture("video-thumbnail",image,egui::TextureOptions::LINEAR);
-    if let Some(path)=self.preview_path.clone(){if self.thumbnail_cache.len()>=24{self.thumbnail_cache.remove(0);}self.thumbnail_cache.push((path,texture.clone()));}
+    if let Some(path)=self.preview_path.clone(){self.thumbnail_cache.retain(|(p,_)|p!=&path);self.thumbnail_cache.push((path,texture.clone()));while self.thumbnail_cache.len()>24||self.thumbnail_cache.iter().map(|(_,t)|{let [w,h]=t.size();w.saturating_mul(h).saturating_mul(4)}).sum::<usize>()>32*1024*1024{self.thumbnail_cache.remove(0);}}
     self.preview=Some(texture);
    }}
   }
@@ -285,6 +285,9 @@ impl eframe::App for Cast {
     ui.label(format!("Phiên bản {}",env!("CARGO_PKG_VERSION")));
     ui.label(format!("UI: {:.1} lần cập nhật/giây · Capture giới hạn {} FPS",self.perf_fps,self.capture_fps));
     ui.label(format!("Nguồn: {} · Bộ nhớ thumbnail: {} mục",self.files.len(),self.thumbnail_cache.len()));
+    let cache_bytes:usize=self.thumbnail_cache.iter().map(|(_,t)|{let [w,h]=t.size();w.saturating_mul(h).saturating_mul(4)}).sum();
+    ui.label(format!("Thumbnail RGBA ước tính: {:.1} MiB / 32 MiB",cache_bytes as f64/1048576.0));
+    if ui.button("Dọn bộ nhớ đệm").clicked(){self.thumbnail_cache.clear();}
     ui.label(format!("RAM: {:.1} MiB · Đỉnh đã đo: {:.1} MiB",self.resource_ram as f64/1048576.0,self.resource_peak as f64/1048576.0));
     ui.label(format!("CPU tiến trình: {:.1}% (100% = một lõi logic)",self.resource_cpu));
     if ui.button("Đặt lại đỉnh RAM").clicked(){self.resource_peak=self.resource_ram;}
@@ -496,7 +499,7 @@ impl eframe::App for Cast {
      #[cfg(windows)] if let Some(p)=&self.ppt{match p.blackout(target){Ok(())=>self.blackout=target,Err(e)=>self.status=e.to_string()}}else{self.blackout=target;}
      #[cfg(not(windows))]{self.blackout=target;}
     }
-    if ui.button("Dừng").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
+    if ui.button("Dừng").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
    });
    #[cfg(windows)] if let Some(handle)=self.program_handle.filter(|_|self.capture.is_some()){
     ui.horizontal_wrapped(|ui|{
