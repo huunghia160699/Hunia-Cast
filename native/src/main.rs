@@ -10,27 +10,33 @@ use serde::{Serialize, Deserialize};
 use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct SourceLibrary { entries: Vec<Cue> }
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf> }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
+ fn library_path()->PathBuf{Self::state_path().with_file_name("library.json")}
  fn load() -> Self {
-  let files = std::fs::read(Self::state_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+  let files:Vec<Cue> = std::fs::read(Self::state_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
   let monitors = monitors();
   let monitor = monitors.iter().position(|m| !m.primary).unwrap_or(0);
-  Self { files, soundboard: soundboard::Soundboard::load(), widescreen: true, monitors, monitor, full: true, ..Default::default() }
+  let mut library:SourceLibrary=std::fs::read(Self::library_path()).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default();
+  for cue in &files{if !library.entries.iter().any(|c|c.path==cue.path){library.entries.push(cue.clone());}}
+  Self { files, library, soundboard: soundboard::Soundboard::load(), widescreen: true, monitors, monitor, full: true, ..Default::default() }
  }
  fn save(&mut self) {
   let p = Self::state_path();
   let result = (|| -> Result<(), Box<dyn std::error::Error>> {
    if let Some(dir) = p.parent() { std::fs::create_dir_all(dir)?; }
    std::fs::write(&p, serde_json::to_vec_pretty(&self.files)?)?;
+   std::fs::write(Self::library_path(),serde_json::to_vec_pretty(&self.library)?)?;
    Ok(())
   })();
   if let Err(e) = result { self.status = format!("Không lưu được kịch bản: {e}"); }
  }
  fn add(&mut self, paths: Vec<PathBuf>) {
-  for path in paths { if path.is_file() { let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned(); self.files.push(Cue { path, name }); } }
+  for path in paths { if path.is_file() { let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned(); let cue=Cue{path,name};if !self.library.entries.iter().any(|c|c.path==cue.path){self.library.entries.push(cue.clone());}self.files.push(cue); } }
   if self.selected.is_none() && !self.files.is_empty() { self.selected = Some(0); }
   self.save();
  }
@@ -108,11 +114,21 @@ impl eframe::App for Cast {
    if ui.button("+ Thêm tệp").clicked() {
     if let Some(paths) = rfd::FileDialog::new().pick_files() { self.add(paths); }
    }
+   if ui.button(if self.library_open{"Ẩn thư viện"}else{"Thư viện tệp"}).clicked(){self.library_open=!self.library_open;}
+   if self.library_open{
+    let mut append=None;
+    egui::ScrollArea::vertical().id_salt("library").max_height(130.0).show(ui,|ui|{
+     for (i,c) in self.library.entries.iter().enumerate(){
+      if ui.button(format!("+ {} · {}",source_kind(&c.path),c.name)).clicked(){append=Some(i);}
+     }
+    });
+    if let Some(i)=append{self.files.push(self.library.entries[i].clone());self.selected=Some(self.files.len()-1);#[cfg(windows)]{self.selected_window=None;}self.save();}
+   }
    let mut action = None;
    egui::ScrollArea::vertical().max_height((ui.available_height()-120.0).max(40.0)).show(ui, |ui| {
     for (i,c) in self.files.iter().enumerate() {
      if !c.name.to_lowercase().contains(&self.query.to_lowercase()) { continue; }
-     let label = format!("{}. {}{}",i+1,c.name,if c.path.exists(){""}else{" (Thiếu tệp)"});
+     let label = format!("{}. [{}] {}{}",i+1,source_kind(&c.path),c.name,if c.path.exists(){""}else{" (Thiếu tệp)"});
      if ui.selectable_label(self.selected==Some(i),label).clicked(){self.selected=Some(i);#[cfg(windows)] {self.selected_window=None;}}
     }
    });
@@ -222,6 +238,10 @@ impl eframe::App for Cast {
    if closed {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
   } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
  }
+}
+fn source_kind(path:&std::path::Path)->&'static str{
+ match path.extension().unwrap_or_default().to_string_lossy().to_lowercase().as_str(){
+ "png"|"jpg"|"jpeg"|"bmp"|"webp"=>"Ảnh","mp4"|"wmv"|"avi"|"mov"|"m4v"=>"Video","ppt"|"pptx"|"pps"|"ppsx"=>"PPT","pdf"=>"PDF","mp3"|"wav"|"flac"=>"Audio",_=>"Tệp"}
 }
 #[derive(Clone)]
 struct Monitor { x:i32,y:i32,w:i32,h:i32,primary:bool,label:String }
