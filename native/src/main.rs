@@ -3,6 +3,7 @@ use eframe::egui;
 mod audio;
 mod soundboard;
 #[cfg(windows)] mod video;
+#[cfg(windows)] mod powerpoint;
 use serde::{Serialize, Deserialize};
 use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
@@ -112,6 +113,8 @@ impl eframe::App for Cast {
         let ext=c.path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
         if matches!(ext.as_str(),"mp4"|"wmv"|"avi"|"mov"|"m4v"){
          self.player=Some(video::Playback::start(c.path.clone()));self.live=None;self.output_open=true;self.blackout=false;self.test=false;
+        }else if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){
+         self.status=match powerpoint::PowerPoint::connect(){Ok(session)=>{let _=session.application(); "Đã kết nối PowerPoint COM; đang phát triển điều khiển slide.".into()},Err(e)=>format!("Không kết nối được PowerPoint: {e}")};
         }else{self.status="Nguồn chưa được hỗ trợ".into();}
        }
       }
