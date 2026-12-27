@@ -5,12 +5,13 @@ mod soundboard;
 #[cfg(windows)] mod video;
 #[cfg(windows)] mod powerpoint;
 #[cfg(windows)] mod capture;
+#[cfg(windows)] mod pdf;
 use serde::{Serialize, Deserialize};
 use std::path::PathBuf;
 #[derive(Clone, Serialize, Deserialize)]
 struct Cue { path: PathBuf, name: String }
 #[derive(Default)]
-struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle> }
+struct Cast { audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32 }
 impl Cast {
  fn state_path() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("HuniaCastNative").join("scenario.json") }
  fn load() -> Self {
@@ -63,6 +64,13 @@ impl eframe::App for Cast {
     self.live=self.capture_texture.clone();
    }
    if cap.ended(){self.status=cap.error().unwrap_or_else(||"Nguồn cửa sổ đã đóng".into());self.capture=None;self.capture_texture=None;self.live=None;self.output_open=false;}
+  }
+  #[cfg(windows)] if let Some(job)=&self.pdf_job {
+   ctx.request_repaint_after(std::time::Duration::from_millis(25));
+   if let Some(result)=job.poll(){
+    self.pdf_job=None;
+    match result{Ok(page)=>{self.pdf_index=page.index;self.pdf_count=page.count;self.live=Some(ctx.load_texture("pdf-page",page.image,egui::TextureOptions::LINEAR));self.status.clear();},Err(e)=>self.status=format!("Lỗi PDF: {e}")}
+   }
   }
   egui::TopBottomPanel::top("header").show(ctx, |ui| { ui.heading("Hunia Cast · Native Alpha"); });
   egui::SidePanel::left("sources").exact_width((ctx.available_rect().width() * 0.18).clamp(184.0,244.0)).resizable(false).show(ctx, |ui| {
@@ -129,7 +137,7 @@ impl eframe::App for Cast {
     if ui.button("Full").clicked(){self.full=!self.full;}
     if ui.button("Chiếu").clicked() {
      if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
-      #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;}
+      #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
       #[cfg(windows)] if let Some(handle)=self.selected_window {
        if let Some(source)=self.windows.iter().find(|w|w.handle==handle){
         self.capture=Some(capture::Capture::start(source.title.clone()));self.live=None;self.output_open=true;self.blackout=false;self.test=false;self.status="Đang kết nối nguồn cửa sổ".into();
@@ -142,6 +150,7 @@ impl eframe::App for Cast {
         let ext=c.path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
         if matches!(ext.as_str(),"mp4"|"wmv"|"avi"|"mov"|"m4v"){
          self.player=Some(video::Playback::start(c.path.clone()));self.live=None;self.output_open=true;self.blackout=false;self.test=false;
+        }else if ext=="pdf"{self.pdf_path=Some(c.path.clone());self.pdf_index=0;self.pdf_count=0;self.pdf_job=Some(pdf::Pdf::render(c.path.clone(),0));self.live=None;self.output_open=true;self.blackout=false;self.test=false;self.status="Đang đọc PDF".into();
         }else if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){
          self.output_open=false;self.live=None;
          let result=(||->windows::core::Result<powerpoint::PowerPoint>{let mut session=powerpoint::PowerPoint::connect()?;session.open(&c.path)?;session.run()?;let monitor=&self.monitors[self.monitor];session.place(monitor.x,monitor.y,monitor.w,monitor.h)?;Ok(session)})();
@@ -152,10 +161,20 @@ impl eframe::App for Cast {
       }
      }else{self.status="Hãy chọn màn hình phụ".into();}
     }
-    if ui.button("Kiểm tra").clicked(){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.capture_texture=None;} self.output_open=true;self.test=true;self.blackout=false;}
+    if ui.button("Kiểm tra").clicked(){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} self.output_open=true;self.test=true;self.blackout=false;}
     if ui.button("Màn đen").clicked(){self.blackout=!self.blackout;}
-    if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;} }
+    if ui.button("Dừng").clicked(){self.output_open=false;self.live=None;self.test=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
    });
+   #[cfg(windows)] if let Some(path)=self.pdf_path.clone(){
+    ui.horizontal(|ui|{
+     let mut page=self.pdf_index+1;
+     if ui.add_enabled(self.pdf_job.is_none()&&page>1,egui::Button::new("Trang trước")).clicked(){page-=1;}
+     if ui.add_enabled(self.pdf_job.is_none()&&page<self.pdf_count,egui::Button::new("Trang sau")).clicked(){page+=1;}
+     ui.add_enabled(self.pdf_job.is_none()&&self.pdf_count>0,egui::DragValue::new(&mut page).range(1..=self.pdf_count.max(1)));
+     ui.label(format!("/ {}",self.pdf_count));
+     if self.pdf_job.is_none()&&page!=self.pdf_index+1{self.pdf_job=Some(pdf::Pdf::render(path,page-1));}
+    });
+   }
    #[cfg(windows)] if let Some(p)=&self.ppt {
     ui.horizontal(|ui|{
      if ui.button("Slide trước").clicked(){if let Err(e)=p.previous(){self.status=e.to_string();}}
@@ -190,8 +209,8 @@ impl eframe::App for Cast {
     if ctx.input(|i|i.key_pressed(egui::Key::F11)){self.full=!self.full;}
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{paint_output(ui,ui.available_rect_before_wrap(),live.as_ref(),black,test);});
    });
-   if closed {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;} }
-  } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
+   if closed {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
+  } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
  }
 }
 #[derive(Clone)]
