@@ -11,6 +11,10 @@ rfd = "0.15"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp"] }
 
 rodio = "0.20"
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
+ed25519-dalek = "2"
+base64 = "0.22"
+semver = "1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
