@@ -40,20 +40,25 @@ use windows_capture::{
 };
 pub struct CapturedFrame {pub width:u32,pub height:u32,pub rgba:Vec<u8>}
 type Latest=Arc<Mutex<Option<CapturedFrame>>>;
-struct Handler {latest:Latest,stop:Arc<AtomicBool>}
+struct Handler {latest:Latest,stop:Arc<AtomicBool>,last_frame:Option<std::time::Instant>}
 impl GraphicsCaptureApiHandler for Handler {
  type Flags=(Latest,Arc<AtomicBool>);
  type Error=Box<dyn std::error::Error+Send+Sync>;
  fn new(ctx:Context<Self::Flags>)->Result<Self,Self::Error>{
-  Ok(Self{latest:ctx.flags.0,stop:ctx.flags.1})
+  Ok(Self{latest:ctx.flags.0,stop:ctx.flags.1,last_frame:None})
  }
  fn on_frame_arrived(&mut self,frame:&mut Frame,control:InternalCaptureControl)->Result<(),Self::Error>{
   if self.stop.load(Ordering::Relaxed){control.stop();return Ok(());}
+  if self.last_frame.is_some_and(|t|t.elapsed()<std::time::Duration::from_millis(33)){return Ok(());}
+  self.last_frame=Some(std::time::Instant::now());
   let width=frame.width();let height=frame.height();
   let mut buffer=frame.buffer()?;
-  let rgba=buffer.as_nopadding_buffer()?.to_vec();
-  if rgba.len()==width as usize*height as usize*4 {
-   if let Ok(mut slot)=self.latest.lock(){*slot=Some(CapturedFrame{width,height,rgba});}
+  let bytes=buffer.as_nopadding_buffer()?;
+  if bytes.len()==width as usize*height as usize*4 {
+   if let Ok(mut slot)=self.latest.lock(){
+    if let Some(old)=slot.as_mut(){old.width=width;old.height=height;old.rgba.clear();old.rgba.extend_from_slice(bytes);}
+    else{*slot=Some(CapturedFrame{width,height,rgba:bytes.to_vec()});}
+   }
   }
   Ok(())
  }
