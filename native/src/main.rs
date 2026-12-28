@@ -579,7 +579,20 @@ impl eframe::App for Cast {
    let full=self.full;
    let live=self.live.clone(); let black=self.blackout; let test=self.test;let mode=self.fit_mode;let previous=self.previous.clone();let started=self.transition_start;let transition=self.transition;let transition_ms=self.transition_ms;
    let mut closed=false;
-   ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_position(pos).with_inner_size(if full {[m.w as f32/scale,m.h as f32/scale]}else{[960.0,540.0]}).with_decorations(!full).with_fullscreen(full),|ctx,_|{
+   ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_position(pos).with_inner_size(if full {[m.w as f32/scale,m.h as f32/scale]}else{[960.0,540.0]}).with_decorations(!full).with_fullscreen(false),|ctx,_|{
+    #[cfg(windows)] if full {
+     use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW,GetWindowRect,SetWindowPos,SWP_NOACTIVATE,SWP_NOZORDER,SWP_FRAMECHANGED};
+     let title:Vec<u16>="Hunia Cast - Trình chiếu\0".encode_utf16().collect();
+     unsafe{
+      let hwnd=FindWindowW(std::ptr::null(),title.as_ptr());
+      if !hwnd.is_null(){
+       let mut rect:windows_sys::Win32::Foundation::RECT=std::mem::zeroed();
+       if GetWindowRect(hwnd,&mut rect)!=0 && (rect.left!=m.x||rect.top!=m.y||rect.right!=m.x+m.w||rect.bottom!=m.y+m.h){
+        SetWindowPos(hwnd,std::ptr::null_mut(),m.x,m.y,m.w,m.h,SWP_NOACTIVATE|SWP_NOZORDER|SWP_FRAMECHANGED);
+       }
+      }
+     }
+    }
     closed=ctx.input(|i|i.viewport().close_requested());
     if ctx.input(|i|i.key_pressed(egui::Key::F11)){self.full=!self.full;}
     egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{let area=ui.available_rect_before_wrap();let rect=area;paint_output(ui,rect,live.as_ref(),black,test,mode);paint_transition(ui,rect,previous.as_ref(),started,transition,mode,black||test,transition_ms);});
