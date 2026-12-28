@@ -24,7 +24,7 @@ enum FitMode{#[default] Fit,Fill,Stretch}
 #[derive(Clone,Copy,Default,PartialEq,Eq,Serialize,Deserialize)]
 enum Transition{#[default] Cut,Fade,Dissolve}
 #[derive(Default)]
-struct Cast { program_width:f32, program_chrome_width:f32, program_chrome_height:f32, control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
 struct Preferences{orientation:u8,audio_device:Option<String>,capture_fps:u32,transition_ms:u32,widescreen:bool,fit:FitMode,transition:Transition,full:bool,display:Option<(i32,i32,i32,i32)>}
@@ -40,7 +40,7 @@ impl Cast {
     let active=self.output_open;
     #[cfg(windows)] let active=active||self.ppt.is_some();
     let requested=std::mem::take(&mut self.project_requested);
-    if ui.add_enabled(has_source,egui::Button::new(project_label).fill(rgb(0x236da8)).stroke(egui::Stroke::new(1.0_f32,rgb(0x4389bf)))).on_hover_text("Trình chiếu (F5)").clicked() || (requested&&has_source) {
+    if ui.add_enabled(has_source,egui::Button::new(project_label).min_size(egui::vec2(98.0,26.0)).fill(rgb(0x236da8)).stroke(egui::Stroke::new(1.0_f32,rgb(0x4389bf)))).on_hover_text("Trình chiếu (F5)").clicked() || (requested&&has_source) {
      self.project_requested=false;
      self.full=true;
      self.refresh_preview(ctx);
@@ -77,7 +77,7 @@ impl Cast {
      }else{self.status="Hãy chọn màn hình phụ".into();}
     }
     if ui.add_enabled(self.monitors.get(self.monitor).is_some_and(|m|!m.primary),egui::Button::new("Kiểm tra")).on_hover_text("Hiện mẫu kiểm tra trên màn phụ").clicked(){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} self.awaiting_frame=false;self.load_started=None;self.previous=None;self.transition_start=None;self.full=true;self.output_open=true;self.test=true;self.blackout=false;}
-    if ui.add_enabled(active,egui::Button::new(if self.blackout{"Bỏ màn đen"}else{"Màn hình đen"}).selected(self.blackout)).on_hover_text("Bật / tắt màn hình đen (F6)").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F6)){
+    if ui.add_enabled(active,egui::Button::new(if self.blackout{"Bỏ màn đen"}else{"Màn hình đen"}).min_size(egui::vec2(96.0,26.0)).selected(self.blackout)).on_hover_text("Bật / tắt màn hình đen (F6)").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F6)){
      let target=!self.blackout;
      #[cfg(windows)] if let Some(p)=&self.ppt{match p.blackout(target){Ok(())=>self.blackout=target,Err(e)=>self.status=e.to_string()}}else{self.blackout=target;}
      #[cfg(not(windows))]{self.blackout=target;}
@@ -93,7 +93,7 @@ impl Cast {
  fn device_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
   let active=self.output_open;
   #[cfg(windows)] let active=active||self.ppt.is_some();
-  let picker_width=(ui.available_width()-115.0).clamp(115.0,190.0);
+  let picker_width=185.0;
   ui.label(egui::RichText::new("●").size(11.0).color(if active{rgb(0x92c9a8)}else{rgb(0x666666)})).on_hover_text(if active{"Đang trình chiếu"}else{"Chưa trình chiếu"});
   egui::ComboBox::from_id_salt("monitor").width(picker_width).selected_text(self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.as_str()).unwrap_or("Chưa kết nối máy chiếu")).show_ui(ui,|ui|{
    for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
@@ -430,12 +430,12 @@ impl eframe::App for Cast {
    self.window_tick=Some(std::time::Instant::now());
    self.windows=capture::windows();
   }
-  // Measure the root before docking the source panel. Transfer any horizontal
-  // slack around the fitted program image into the event scenario panel.
-  let workspace=ctx.available_rect();
-  let chrome_width=if self.program_chrome_width>0.0{self.program_chrome_width}else{16.0};
-  let chrome_height=if self.program_chrome_height>0.0{self.program_chrome_height}else{250.0};
-  let sources_width=adaptive_sidebar_width(workspace.size(),self.display_ratio(),chrome_width,chrome_height);
+  // Layout is derived only from the root viewport and selected display ratio.
+  // Never feed the previous frame's measured panel sizes back into the layout.
+  let workspace=ctx.screen_rect();
+  let display_ratio=self.display_ratio();
+  let layout=console_layout(workspace.size(),display_ratio);
+  let sources_width=layout.sources_width;
   egui::SidePanel::left("sources").exact_width(sources_width).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
    ui.horizontal(|ui|{
     ui.strong("Kịch bản sự kiện");
@@ -600,10 +600,9 @@ impl eframe::App for Cast {
     });
    }
   });
-  // Reserve the playback console first. The combined toolbar is docked
-  // immediately below the program after optional source navigation.
-  let band_width=self.program_width;
-  egui::TopBottomPanel::bottom("mixer").exact_height(if ctx.available_rect().width()<680.0{185.0}else{156.0}).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
+  // Fixed-height bands keep the program geometry stable during playback.
+  egui::TopBottomPanel::bottom("mixer").exact_height(layout.mixer_height).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
+   egui::ScrollArea::vertical().id_salt("fixed-playback-band").max_height((layout.mixer_height-16.0).max(1.0)).auto_shrink([false,false]).show(ui,|ui|{
    #[cfg(windows)] let player=&mut self.player;
    self.soundboard.show(ui,&mut self.audio,&mut self.status,|ui|{
     ui.horizontal(|ui|{
@@ -623,29 +622,27 @@ impl eframe::App for Cast {
      ui.add_enabled(false,egui::Button::new("▶"));ui.add_enabled(false,egui::Button::new("↤"));ui.label(egui::RichText::new("00:00 / 00:00").size(11.0).color(muted()));
     });
    });
+   });
   });
-  #[cfg(windows)] if (self.program_handle.is_some()&&self.capture.is_some())||self.pdf_path.is_some()||self.ppt.is_some(){
-   egui::TopBottomPanel::bottom("source-navigation").resizable(false).frame(console_frame(0x202020)).show(ctx,|ui|{
-    projection_band(ui,band_width,|ui|{
+  // Reserve one small line for either source navigation or status. A change
+  // in source or message cannot change the height of the program workspace.
+  egui::TopBottomPanel::bottom("source-navigation").exact_height(layout.info_height).resizable(false).frame(egui::Frame::NONE.fill(rgb(0x202020)).inner_margin(egui::Margin::symmetric(7,2))).show(ctx,|ui|{
+   ui.horizontal(|ui|{
    #[cfg(windows)] if let Some(handle)=self.program_handle.filter(|_|self.capture.is_some()){
-    ui.horizontal_wrapped(|ui|{
-     for (label,command) in [("Quay lại","back"),("Tiến tới","forward"),("Tải lại","reload"),("Cuộn lên","up"),("Cuộn xuống","down")]{
+     for (label,command) in [("Quay lại","back"),("Tiến tới","forward"),("Tải lại","reload"),("Lên","up"),("Xuống","down")]{
       if ui.button(label).clicked(){self.status=match capture::browser_command(handle,command){Ok(())=>"Đã gửi lệnh tới cửa sổ nguồn".into(),Err(e)=>e};}
      }
-     if ui.button("Đóng nguồn web").clicked()&&rfd::MessageDialog::new().set_title("Đóng cửa sổ").set_description("Đóng cửa sổ Chromium đang trình chiếu?").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{
+     if ui.button("Đóng web").clicked()&&rfd::MessageDialog::new().set_title("Đóng cửa sổ").set_description("Đóng cửa sổ Chromium đang trình chiếu?").set_buttons(rfd::MessageButtons::YesNo).show()==rfd::MessageDialogResult::Yes{
       self.status=match capture::browser_command(handle,"close"){Ok(())=>"Đã gửi yêu cầu đóng".into(),Err(e)=>e};
      }
-    });
    }
    #[cfg(windows)] if let Some(path)=self.pdf_path.clone(){
-    ui.horizontal(|ui|{
      let mut page=self.pdf_index+1;
      if ui.add_enabled(self.pdf_job.is_none()&&page>1,egui::Button::new("Trang trước")).clicked(){page-=1;}
      if ui.add_enabled(self.pdf_job.is_none()&&page<self.pdf_count,egui::Button::new("Trang sau")).clicked(){page+=1;}
      ui.add_enabled(self.pdf_job.is_none()&&self.pdf_count>0,egui::DragValue::new(&mut page).range(1..=self.pdf_count.max(1)));
      ui.label(format!("/ {}",self.pdf_count));
      if self.pdf_job.is_none()&&page!=self.pdf_index+1{self.pdf_job=Some(pdf::Pdf::render(path,page-1));}
-    });
    }
    #[cfg(windows)] if let Some(p)=&self.ppt {
     ctx.request_repaint_after(std::time::Duration::from_millis(500));
@@ -653,21 +650,32 @@ impl eframe::App for Cast {
      self.ppt_poll=Some(std::time::Instant::now());
      if let Ok((page,count))=p.slide_info(){self.ppt_page=page;self.ppt_count=count;}
     }
-    ui.horizontal(|ui|{
      let mut page=self.ppt_page.max(1);
      if ui.add_enabled(self.ppt_count>0,egui::DragValue::new(&mut page).range(1..=self.ppt_count.max(1))).changed(){if let Err(e)=p.goto(page){self.status=e.to_string();}else{self.ppt_page=page;}}
      ui.label(format!("/ {}",self.ppt_count));
      if ui.button("Slide trước").clicked(){if let Err(e)=p.previous(){self.status=e.to_string();}}
      if ui.button("Slide tiếp").clicked(){if let Err(e)=p.next(){self.status=e.to_string();}}
-    });
    }
-    });
+
+    if !self.status.is_empty(){
+     let color=if self.status.starts_with("Lỗi")||self.status.contains("không còn tồn tại"){rgb(0xefb1a0)}else{muted()};
+     if ui.small_button("×").on_hover_text(self.status.as_str()).clicked(){self.status.clear();}
+     let remaining=ui.available_width().max(0.0);
+     if remaining>25.0{
+      ui.add_sized([remaining,22.0],egui::Label::new(egui::RichText::new(self.status.as_str()).size(11.0).color(color)).truncate()).on_hover_text(self.status.as_str());
+     }
+    }else{
+     let active=self.output_open;
+     #[cfg(windows)] let active=active||self.ppt.is_some();
+     if ui.available_width()>90.0{
+      ui.label(egui::RichText::new(if active{"Đang trình chiếu"}else if self.monitors.get(self.monitor).is_some_and(|m|!m.primary){"Sẵn sàng"}else{"Chưa kết nối máy chiếu"}).size(11.0).color(if active{rgb(0x92c9a8)}else{muted()}));
+     }
+    }
    });
-  }
-  egui::TopBottomPanel::bottom("projection-toolbar").resizable(false).frame(egui::Frame::NONE.fill(rgb(0x202020)).inner_margin(egui::Margin::symmetric(7,3))).show(ctx,|ui|{
-   projection_band(ui,band_width,|ui|{
+  });
+  egui::TopBottomPanel::bottom("projection-toolbar").exact_height(layout.toolbar_height).resizable(false).frame(egui::Frame::NONE.fill(rgb(0x202020)).inner_margin(egui::Margin::symmetric(7,3))).show(ctx,|ui|{
     ui.spacing_mut().item_spacing.y=2.0;
-    if ui.available_width()>=740.0{
+    if layout.wide{
      // One horizontal layout for all controls: a single baseline and no
      // nested height allocation that can offset the two button groups.
      ui.horizontal(|ui|{
@@ -682,31 +690,10 @@ impl eframe::App for Cast {
       self.device_controls(ui,ctx);
      });
     }
-    if !self.status.is_empty(){
-     ui.horizontal(|ui|{
-      if ui.small_button("×").on_hover_text("Đóng thông báo").clicked(){self.status.clear();}
-      let color=if self.status.starts_with("Lỗi")||self.status.contains("không còn tồn tại"){rgb(0xefb1a0)}else{muted()};
-      ui.add(egui::Label::new(egui::RichText::new(self.status.as_str()).size(11.0).color(color)).truncate()).on_hover_text(self.status.as_str());
-     });
-    }
-   });
   });
   egui::CentralPanel::default().frame(console_frame(0x202020)).show(ctx,|ui|{
    let area=ui.available_rect_before_wrap();
-   // Store the *available* stage height, not the fitted image height. This
-   // prevents a feedback loop that would collapse the stage on narrow windows.
-   let measured_chrome_width=(workspace.width()-sources_width-area.width()).max(1.0);
-   let measured_chrome_height=(workspace.height()-area.height()).max(1.0);
-   if (self.program_chrome_width-measured_chrome_width).abs()>0.5 ||
-      (self.program_chrome_height-measured_chrome_height).abs()>0.5{
-    self.program_chrome_width=measured_chrome_width;
-    self.program_chrome_height=measured_chrome_height;
-    ctx.request_repaint();
-   }
-   let rect=program_rect(area,self.display_ratio());
-   if (self.program_width-rect.width()).abs()>0.5{
-    self.program_width=rect.width();ctx.request_repaint();
-   }
+   let rect=program_rect(area,display_ratio);
    // Only allocate and paint the actual projector rectangle; no side gutters.
    ui.allocate_rect(rect,egui::Sense::hover());
    let program=self.live.as_ref();
@@ -875,25 +862,37 @@ fn program_rect(area:egui::Rect,ratio:f32)->egui::Rect{
  let width=area.width().max(0.0).min(area.height().max(0.0)*ratio);
  egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio))
 }
-// Keep the device and action bars aligned with the measured projector width.
-// On very narrow/portrait outputs allow a minimum working width for controls.
-fn projection_band(ui:&mut egui::Ui,measured_width:f32,contents:impl FnOnce(&mut egui::Ui)){
- let available=ui.available_width().max(1.0);
- let width=if measured_width>0.0{measured_width.max(440.0).min(available)}else{available};
- if (available-width).abs()<=2.0{contents(ui);return;}
- ui.horizontal(|ui|{
-  ui.spacing_mut().item_spacing.x=0.0;
-  ui.add_space((available-width)*0.5);
-  ui.allocate_ui_with_layout(egui::vec2(width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
-   ui.set_width(width);
-   ui.spacing_mut().item_spacing.x=5.0;
-   contents(ui);
-  });
- });
+// A pure geometry plan: no content-dependent measurement, no hysteresis.
+#[derive(Clone,Copy,Debug,PartialEq)]
+struct ConsoleLayout{
+ sources_width:f32,mixer_height:f32,toolbar_height:f32,info_height:f32,wide:bool,
+}
+fn console_layout(workspace:egui::Vec2,ratio:f32)->ConsoleLayout{
+ const CHROME_WIDTH:f32=16.0; // central frame + panel separator
+ const CENTRAL_MARGIN:f32=14.0;
+ const INFO_HEIGHT:f32=32.0;
+ let min_sources=(workspace.x*0.18).clamp(184.0,244.0).min(workspace.x*0.45);
+ let ratio=if ratio.is_finite()&&ratio>0.0{ratio}else{16.0/9.0};
+ let wide_height=156.0+36.0+INFO_HEIGHT+CENTRAL_MARGIN;
+ let max_stage_width=(workspace.x-min_sources-CHROME_WIDTH).max(1.0);
+ let wide=max_stage_width.min((workspace.y-wide_height).max(1.0)*ratio)>=740.0;
+ let (mixer_height,toolbar_height)=if wide{(156.0,36.0)}else{(185.0,64.0)};
+ let sources_width=adaptive_sidebar_width(workspace,ratio,CHROME_WIDTH,mixer_height+toolbar_height+INFO_HEIGHT+CENTRAL_MARGIN);
+ ConsoleLayout{sources_width,mixer_height,toolbar_height,info_height:INFO_HEIGHT,wide}
 }
 #[cfg(test)]
 mod program_layout_tests{
  use super::*;
+ #[test]
+ fn layout_is_stable_for_same_display_and_workspace(){
+  let viewport=egui::vec2(1536.0,864.0);
+  let layout=console_layout(viewport,16.0/9.0);
+  assert!(layout.wide);
+  for _ in 0..120{assert_eq!(console_layout(viewport,16.0/9.0),layout);}
+  assert_ne!(console_layout(viewport,4.0/3.0),layout);
+  assert_ne!(console_layout(egui::vec2(1280.0,720.0),16.0/9.0),layout);
+ }
+
  #[test]
  fn wide_workspace_transfers_slack_into_scenario(){
   let workspace=egui::vec2(1900.0,940.0);
