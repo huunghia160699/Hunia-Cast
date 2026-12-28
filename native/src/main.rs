@@ -30,6 +30,82 @@ struct Cast { program_width:f32, program_chrome_width:f32, program_chrome_height
 struct Preferences{orientation:u8,audio_device:Option<String>,capture_fps:u32,transition_ms:u32,widescreen:bool,fit:FitMode,transition:Transition,full:bool,display:Option<(i32,i32,i32,i32)>}
 impl Default for Preferences{fn default()->Self{Self{orientation:0,audio_device:None,capture_fps:30,transition_ms:300,widescreen:true,fit:FitMode::Fit,transition:Transition::Cut,full:true,display:None}}}
 impl Cast {
+ // Compact, always-visible presentation controls. Projection execution and the
+ // audience renderer remain unchanged.
+ fn projection_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
+   let project_label=match self.selected.and_then(|i|self.files.get(i)).map(|c|source_kind(&c.path)){Some("PPT")=>"Chiếu PPT",Some("Video")=>"Chiếu video",Some("PDF")=>"Chiếu PDF",Some("Web")=>"Chiếu web",Some("Shortcut")=>"Chiếu ứng dụng",_=>"Chiếu ảnh"};
+   #[cfg(windows)] let project_label=if self.selected_window.is_some(){"Chiếu ứng dụng"}else{project_label};
+   ui.horizontal_wrapped(|ui|{
+    let has_source=self.selected.and_then(|i|self.files.get(i)).is_some();
+    #[cfg(windows)] let has_source=has_source||self.selected_window.is_some();
+    let active=self.output_open;
+    #[cfg(windows)] let active=active||self.ppt.is_some();
+    let requested=std::mem::take(&mut self.project_requested);
+    if ui.add_enabled(has_source,egui::Button::new(project_label).fill(rgb(0x236da8)).stroke(egui::Stroke::new(1.0,rgb(0x4389bf)))).on_hover_text("Trình chiếu (F5)").clicked() || (requested&&has_source) {
+     self.project_requested=false;
+     self.full=true;
+     self.refresh_preview(ctx);
+     #[cfg(windows)] if self.selected_window.is_none(){
+      if let Some(path)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.clone()).filter(|p|is_shortcut(p)){self.launch_shortcut(&path);return;}
+      if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
+       self.launch_website(&url);return;
+      }
+     }
+     if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
+      self.awaiting_frame=false;self.previous=None;self.transition_start=None;
+      #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
+      #[cfg(windows)] if let Some(handle)=self.selected_window {
+       if let Some(source)=capture::windows().into_iter().find(|w|w.handle==handle){
+        self.preview_capture=None;self.preview_handle=None;self.window_preview_texture=None;self.program_handle=Some(handle);self.capture=Some(capture::Capture::start(source.handle));self.output_open=true;self.awaiting_frame=true;self.load_started=Some(std::time::Instant::now());self.status="Đang kết nối nguồn cửa sổ".into();
+       }else{self.status="Cửa sổ nguồn không còn tồn tại. Hãy chọn lại.".into();}
+       return;
+      }
+      if let Some(t)=self.preview.clone().filter(|_|self.selected.and_then(|i|self.files.get(i)).map(|c|&c.path)==self.preview_path.as_ref() && self.preview_path.as_ref().and_then(|p|p.extension()).is_some_and(|e|matches!(e.to_string_lossy().to_lowercase().as_str(),"png"|"jpg"|"jpeg"|"bmp"|"webp"))){self.previous=if self.transition!=Transition::Cut&&self.output_open&&!self.blackout&&!self.test{self.live.clone()}else{None};self.transition_start=self.previous.as_ref().map(|_|std::time::Instant::now());self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
+      else {
+       #[cfg(windows)] if let Some(c)=self.selected.and_then(|i|self.files.get(i)){
+        let ext=c.path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
+        if matches!(ext.as_str(),"mp4"|"wmv"|"avi"|"mov"|"m4v"){
+         self.player=Some(video::Playback::start(c.path.clone()));self.output_open=true;self.awaiting_frame=true;
+        }else if ext=="pdf"{self.pdf_path=Some(c.path.clone());self.pdf_index=0;self.pdf_count=0;self.pdf_job=Some(pdf::Pdf::render(c.path.clone(),0));self.output_open=true;self.awaiting_frame=true;self.load_started=Some(std::time::Instant::now());self.status="Đang đọc PDF".into();
+        }else if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){
+         self.output_open=false;self.live=None;
+         let result=(||->windows::core::Result<powerpoint::PowerPoint>{let mut session=powerpoint::PowerPoint::connect()?;session.open(&c.path)?;session.run()?;let monitor=&self.monitors[self.monitor];session.place(monitor.x,monitor.y,monitor.w,monitor.h)?;Ok(session)})();
+         match result{Ok(session)=>{self.ppt_live_texture=None;self.ppt_live_capture=session.hwnd().ok().map(capture::Capture::start);self.ppt=Some(session);self.blackout=false;self.ppt_poll=None;self.ppt_page=1;self.ppt_count=0;self.status="PowerPoint đã gửi yêu cầu định vị trên màn hình phụ.".into();},Err(e)=>self.status=format!("Lỗi PowerPoint: {e}")}
+
+        }else{self.status="Nguồn chưa được hỗ trợ".into();}
+       }
+      }
+     }else{self.status="Hãy chọn màn hình phụ".into();}
+    }
+    if ui.add_enabled(self.monitors.get(self.monitor).is_some_and(|m|!m.primary),egui::Button::new("Kiểm tra")).on_hover_text("Hiện mẫu kiểm tra trên màn phụ").clicked(){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} self.awaiting_frame=false;self.load_started=None;self.previous=None;self.transition_start=None;self.full=true;self.output_open=true;self.test=true;self.blackout=false;}
+    if ui.add_enabled(active,egui::Button::new(if self.blackout{"Bỏ màn đen"}else{"Màn hình đen"}).selected(self.blackout)).on_hover_text("Bật / tắt màn hình đen (F6)").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F6)){
+     let target=!self.blackout;
+     #[cfg(windows)] if let Some(p)=&self.ppt{match p.blackout(target){Ok(())=>self.blackout=target,Err(e)=>self.status=e.to_string()}}else{self.blackout=target;}
+     #[cfg(not(windows))]{self.blackout=target;}
+    }
+    if ui.add_enabled(active,egui::Button::new(egui::RichText::new("Dừng").color(rgb(0xeeb6b6))).fill(rgb(0x392b2b)).stroke(egui::Stroke::new(1.0,rgb(0x744747)))).on_hover_text("Dừng trình chiếu (F7)").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
+    ui.separator();
+    egui::ComboBox::from_id_salt("fit-mode").width(58.0).selected_text(match self.fit_mode{FitMode::Fit=>"Fit",FitMode::Fill=>"Fill",FitMode::Stretch=>"Stretch"}).show_ui(ui,|ui|{
+     ui.selectable_value(&mut self.fit_mode,FitMode::Fit,"Fit");
+     ui.selectable_value(&mut self.fit_mode,FitMode::Fill,"Fill");
+     ui.selectable_value(&mut self.fit_mode,FitMode::Stretch,"Stretch");
+    }).response.on_hover_text("Tỷ lệ nội dung");
+   });
+ }
+ fn device_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
+  let active=self.output_open;
+  #[cfg(windows)] let active=active||self.ppt.is_some();
+  let picker_width=(ui.available_width()-115.0).clamp(115.0,190.0);
+  ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+   if ui.add_sized([26.0,26.0],egui::Button::new("⚙")).on_hover_text("Cài đặt").clicked(){self.settings_open=true;}
+   if ui.add_sized([26.0,26.0],egui::Button::new(if self.control_full{"▣"}else{"□"})).on_hover_text("Toàn màn hình điều khiển").clicked(){self.control_full=!self.control_full;ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.control_full));}
+   if ui.add_sized([26.0,26.0],egui::Button::new("↻")).on_hover_text("Làm mới thiết bị").clicked(){self.monitor_tick=None;#[cfg(windows)]{self.window_tick=None;}ctx.request_repaint();}
+   egui::ComboBox::from_id_salt("monitor").width(picker_width).selected_text(self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.as_str()).unwrap_or("Chưa kết nối máy chiếu")).show_ui(ui,|ui|{
+    for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
+   });
+   ui.label(egui::RichText::new("●").size(11.0).color(if active{rgb(0x92c9a8)}else{rgb(0x666666)})).on_hover_text(if active{"Đang trình chiếu"}else{"Chưa trình chiếu"});
+  });
+ }
  fn display_ratio(&self)->f32{
   self.monitors.get(self.monitor).filter(|m|!m.primary&&m.w>0&&m.h>0).map(|m|m.w as f32/m.h as f32).unwrap_or(if self.widescreen{16.0/9.0}else{4.0/3.0})
  }
@@ -429,7 +505,7 @@ impl eframe::App for Cast {
    if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
     if ui.button("Mở website").clicked(){#[cfg(windows)] self.launch_website(&url);}
    }
-   ui.add_sized([ui.available_width(),29.0],egui::TextEdit::singleline(&mut self.query).hint_text("Tìm nguồn"));
+   ui.add_sized([ui.available_width(),26.0],egui::TextEdit::singleline(&mut self.query).hint_text("Tìm nguồn"));
    ui.horizontal(|ui|{
     ui.label(egui::RichText::new("Tệp trình chiếu").size(11.0).color(muted()));
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(egui::RichText::new(self.files.len().to_string()).size(11.0).color(muted()));});
@@ -456,13 +532,15 @@ impl eframe::App for Cast {
      let missing=!c.path.exists()&&!valid_website(&c.path.to_string_lossy());
      ui.push_id(i,|ui|{
       ui.horizontal(|ui|{
-       let size=egui::vec2((ui.available_width()-26.0).max(36.0),35.0);
+       let row_width=ui.available_width();
+       let size=egui::vec2((row_width-31.0).max(36.0),35.0);
        let (r,response)=ui.allocate_exact_size(size,egui::Sense::click_and_drag());
        let fill=if row_selected{rgb(0x263f52)}else if response.hovered(){rgb(0x393939)}else{rgb(0x303030)};
        let edge=if row_selected{rgb(0x79b9ee)}else{rgb(0x484848)};
+       let row=egui::Rect::from_min_size(r.min,egui::vec2(row_width,35.0));
+       ui.painter().rect_filled(row,4.0,fill);
+       ui.painter().rect_stroke(row,4.0,egui::Stroke::new(1.0,edge),egui::StrokeKind::Inside);
        let paint=ui.painter().with_clip_rect(r);
-       paint.rect_filled(r,4.0,fill);
-       paint.rect_stroke(r,4.0,egui::Stroke::new(1.0,edge),egui::StrokeKind::Inside);
        paint.text(r.left_center()+egui::vec2(5.0,0.0),egui::Align2::LEFT_CENTER,format!("{:02}",i+1),egui::FontId::proportional(10.0),muted());
        paint.text(r.left_top()+egui::vec2(25.0,4.0),egui::Align2::LEFT_TOP,short_label(&c.name,((r.width()-30.0)/6.0).max(4.0) as usize),egui::FontId::proportional(11.0),if missing{rgb(0xefb1a0)}else{rgb(0xe7e7e7)});
        paint.text(r.left_top()+egui::vec2(25.0,19.0),egui::Align2::LEFT_TOP,if missing{"Thiếu tệp"}else{source_kind(&c.path)},egui::FontId::proportional(10.0),muted());
@@ -485,7 +563,7 @@ impl eframe::App for Cast {
      });
     }
     let add_height=(height-(ui.cursor().min.y-list_top)).max(36.0);
-    if ui.add_sized([ui.available_width(),add_height.min(height)],egui::Button::new("+ Thêm tệp hoặc kéo thả").fill(rgb(0x252525))).clicked(){if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
+    if drop_target(ui,add_height.min(height)).clicked(){if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
    });
    if ctx.input(|v|v.pointer.any_released()){self.drag_cue=None;}
    if let Some((i,name))=rename{if let Some(c)=self.files.get_mut(i){c.name=name;self.save();}}
@@ -526,32 +604,29 @@ impl eframe::App for Cast {
     });
    }
   });
-  // The projector and its toolbars share the measured content width.
-  // Audio remains below, using the full control-column width.
+  // Put all common actions in one compact toolbar above the actual program.
+  // A narrower 4:3/portrait workspace wraps the device controls onto a second row.
   let band_width=self.program_width;
-  egui::TopBottomPanel::top("output-devices").frame(console_frame(0x202020)).show(ctx,|ui|{
+  egui::TopBottomPanel::top("projection-toolbar").frame(console_frame(0x202020)).show(ctx,|ui|{
    projection_band(ui,band_width,|ui|{
-    ui.horizontal(|ui|{
-     let active=self.output_open;
-     #[cfg(windows)] let active=active||self.ppt.is_some();
-     let picker_width=(ui.available_width()*0.42).clamp(115.0,225.0);
-     let status_width=(ui.available_width()-picker_width-120.0).max(24.0);
-     if self.status.is_empty(){
-      if active{ui.add_sized([status_width,26.0],egui::Label::new(egui::RichText::new("● Đang chiếu").size(11.0).color(rgb(0x92c9a8))).truncate());}
-      else{ui.add_space(status_width);}
-     }else{
-      if ui.small_button("×").on_hover_text("Đóng thông báo").clicked(){self.status.clear();}
-      ui.add_sized([(status_width-29.0).max(15.0),26.0],egui::Label::new(egui::RichText::new(self.status.as_str()).size(11.0).color(rgb(0xa6c3d7))).truncate()).on_hover_text(self.status.as_str());
-     }
-     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-      if ui.button("⚙").on_hover_text("Cài đặt").clicked(){self.settings_open=true;}
-      if ui.button(if self.control_full{"▣"}else{"□"}).on_hover_text("Toàn màn hình điều khiển").clicked(){self.control_full=!self.control_full;ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.control_full));}
-      if ui.button("↻").on_hover_text("Làm mới thiết bị").clicked(){self.monitor_tick=None;#[cfg(windows)]{self.window_tick=None;}ctx.request_repaint();}
-      egui::ComboBox::from_id_salt("monitor").width(picker_width).selected_text(self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.as_str()).unwrap_or("Chưa kết nối máy chiếu")).show_ui(ui,|ui|{
-       for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
+    if ui.available_width()>=740.0{
+     ui.horizontal(|ui|{
+      ui.allocate_ui_with_layout(egui::vec2(430.0,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
+       ui.set_width(430.0);self.projection_controls(ui,ctx);
       });
+      self.device_controls(ui,ctx);
      });
-    });
+    }else{
+     self.device_controls(ui,ctx);
+     self.projection_controls(ui,ctx);
+    }
+    if !self.status.is_empty(){
+     ui.horizontal(|ui|{
+      if ui.small_button("×").on_hover_text("Đóng thông báo").clicked(){self.status.clear();}
+      let color=if self.status.starts_with("Lỗi")||self.status.contains("không còn tồn tại"){rgb(0xefb1a0)}else{muted()};
+      ui.add(egui::Label::new(egui::RichText::new(self.status.as_str()).size(11.0).color(color)).truncate()).on_hover_text(self.status.as_str());
+     });
+    }
    });
   });
   egui::TopBottomPanel::bottom("mixer").exact_height(if ctx.available_rect().width()<680.0{185.0}else{156.0}).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
@@ -575,62 +650,9 @@ impl eframe::App for Cast {
     });
    });
   });
-  egui::TopBottomPanel::bottom("projection-tools").resizable(false).frame(console_frame(0x202020)).show(ctx,|ui|{
-   projection_band(ui,band_width,|ui|{
-   let project_label=match self.selected.and_then(|i|self.files.get(i)).map(|c|source_kind(&c.path)){Some("PPT")=>"Chiếu PPT",Some("Video")=>"Chiếu video",Some("PDF")=>"Chiếu PDF",Some("Web")=>"Chiếu web",Some("Shortcut")=>"Chiếu ứng dụng",_=>"Chiếu ảnh"};
-   #[cfg(windows)] let project_label=if self.selected_window.is_some(){"Chiếu ứng dụng"}else{project_label};
-   ui.horizontal_wrapped(|ui|{
-    if ui.add(egui::Button::new(project_label).fill(rgb(0x236da8)).stroke(egui::Stroke::new(1.0,rgb(0x4389bf)))).on_hover_text("Trình chiếu (F5)").clicked() || std::mem::take(&mut self.project_requested) {
-     self.project_requested=false;
-     self.full=true;
-     self.refresh_preview(ctx);
-     #[cfg(windows)] if self.selected_window.is_none(){
-      if let Some(path)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.clone()).filter(|p|is_shortcut(p)){self.launch_shortcut(&path);return;}
-      if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
-       self.launch_website(&url);return;
-      }
-     }
-     if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
-      self.awaiting_frame=false;self.previous=None;self.transition_start=None;
-      #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
-      #[cfg(windows)] if let Some(handle)=self.selected_window {
-       if let Some(source)=capture::windows().into_iter().find(|w|w.handle==handle){
-        self.preview_capture=None;self.preview_handle=None;self.window_preview_texture=None;self.program_handle=Some(handle);self.capture=Some(capture::Capture::start(source.handle));self.output_open=true;self.awaiting_frame=true;self.load_started=Some(std::time::Instant::now());self.status="Đang kết nối nguồn cửa sổ".into();
-       }else{self.status="Cửa sổ nguồn không còn tồn tại. Hãy chọn lại.".into();}
-       return;
-      }
-      if let Some(t)=self.preview.clone().filter(|_|self.selected.and_then(|i|self.files.get(i)).map(|c|&c.path)==self.preview_path.as_ref() && self.preview_path.as_ref().and_then(|p|p.extension()).is_some_and(|e|matches!(e.to_string_lossy().to_lowercase().as_str(),"png"|"jpg"|"jpeg"|"bmp"|"webp"))){self.previous=if self.transition!=Transition::Cut&&self.output_open&&!self.blackout&&!self.test{self.live.clone()}else{None};self.transition_start=self.previous.as_ref().map(|_|std::time::Instant::now());self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
-      else {
-       #[cfg(windows)] if let Some(c)=self.selected.and_then(|i|self.files.get(i)){
-        let ext=c.path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
-        if matches!(ext.as_str(),"mp4"|"wmv"|"avi"|"mov"|"m4v"){
-         self.player=Some(video::Playback::start(c.path.clone()));self.output_open=true;self.awaiting_frame=true;
-        }else if ext=="pdf"{self.pdf_path=Some(c.path.clone());self.pdf_index=0;self.pdf_count=0;self.pdf_job=Some(pdf::Pdf::render(c.path.clone(),0));self.output_open=true;self.awaiting_frame=true;self.load_started=Some(std::time::Instant::now());self.status="Đang đọc PDF".into();
-        }else if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){
-         self.output_open=false;self.live=None;
-         let result=(||->windows::core::Result<powerpoint::PowerPoint>{let mut session=powerpoint::PowerPoint::connect()?;session.open(&c.path)?;session.run()?;let monitor=&self.monitors[self.monitor];session.place(monitor.x,monitor.y,monitor.w,monitor.h)?;Ok(session)})();
-         match result{Ok(session)=>{self.ppt_live_texture=None;self.ppt_live_capture=session.hwnd().ok().map(capture::Capture::start);self.ppt=Some(session);self.blackout=false;self.ppt_poll=None;self.ppt_page=1;self.ppt_count=0;self.status="PowerPoint đã gửi yêu cầu định vị trên màn hình phụ.".into();},Err(e)=>self.status=format!("Lỗi PowerPoint: {e}")}
-
-        }else{self.status="Nguồn chưa được hỗ trợ".into();}
-       }
-      }
-     }else{self.status="Hãy chọn màn hình phụ".into();}
-    }
-    if ui.button("Kiểm tra").clicked() && self.monitors.get(self.monitor).is_some_and(|m|!m.primary){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} self.awaiting_frame=false;self.load_started=None;self.previous=None;self.transition_start=None;self.full=true;self.output_open=true;self.test=true;self.blackout=false;}
-    if ui.selectable_label(self.blackout,"Màn hình đen").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F6)){
-     let target=!self.blackout;
-     #[cfg(windows)] if let Some(p)=&self.ppt{match p.blackout(target){Ok(())=>self.blackout=target,Err(e)=>self.status=e.to_string()}}else{self.blackout=target;}
-     #[cfg(not(windows))]{self.blackout=target;}
-    }
-    if ui.add(egui::Button::new(egui::RichText::new("Dừng").color(rgb(0xeeb6b6))).fill(rgb(0x392b2b)).stroke(egui::Stroke::new(1.0,rgb(0x744747)))).clicked()||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-     egui::ComboBox::from_id_salt("fit-mode").width(65.0).selected_text(match self.fit_mode{FitMode::Fit=>"Fit",FitMode::Fill=>"Fill",FitMode::Stretch=>"Stretch"}).show_ui(ui,|ui|{
-      ui.selectable_value(&mut self.fit_mode,FitMode::Fit,"Fit");
-      ui.selectable_value(&mut self.fit_mode,FitMode::Fill,"Fill");
-      ui.selectable_value(&mut self.fit_mode,FitMode::Stretch,"Stretch");
-     });
-    });
-   });
+  #[cfg(windows)] if (self.program_handle.is_some()&&self.capture.is_some())||self.pdf_path.is_some()||self.ppt.is_some(){
+   egui::TopBottomPanel::bottom("source-navigation").resizable(false).frame(console_frame(0x202020)).show(ctx,|ui|{
+    projection_band(ui,band_width,|ui|{
    #[cfg(windows)] if let Some(handle)=self.program_handle.filter(|_|self.capture.is_some()){
     ui.horizontal_wrapped(|ui|{
      for (label,command) in [("Quay lại","back"),("Tiến tới","forward"),("Tải lại","reload"),("Cuộn lên","up"),("Cuộn xuống","down")]{
@@ -665,8 +687,9 @@ impl eframe::App for Cast {
      if ui.button("Slide tiếp").clicked(){if let Err(e)=p.next(){self.status=e.to_string();}}
     });
    }
+    });
    });
-  });
+  }
   egui::CentralPanel::default().frame(console_frame(0x202020)).show(ctx,|ui|{
    let area=ui.available_rect_before_wrap();
    // Store the *available* stage height, not the fitted image height. This
@@ -905,6 +928,23 @@ mod program_layout_tests{
   assert!((r.width()-500.0).abs()<0.01);
   assert!(r.height()<viewport.height());
  }
+}
+// A lightweight, whole-area click/drop target without a bulky button surface.
+fn drop_target(ui:&mut egui::Ui,height:f32)->egui::Response{
+ let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),height),egui::Sense::click());
+ let r=rect.shrink(1.0);
+ let color=if response.hovered(){rgb(0x79b9ee)}else{rgb(0x555555)};
+ if response.hovered(){ui.painter().rect_filled(r,3.0,rgb(0x263540));}
+ let stroke=egui::Stroke::new(1.0,color);
+ for (a,b) in [(r.left_top(),r.right_top()),(r.right_top(),r.right_bottom()),(r.right_bottom(),r.left_bottom()),(r.left_bottom(),r.left_top())]{
+  let delta=b-a;let length=delta.length();
+  if length<=0.0{continue;}
+  let dir=delta/length;
+  let mut pos=0.0;
+  while pos<length{ui.painter().line_segment([a+dir*pos,a+dir*(pos+5.0).min(length)],stroke);pos+=9.0;}
+ }
+ ui.painter().with_clip_rect(rect).text(rect.center(),egui::Align2::CENTER_CENTER,"+ Thêm tệp hoặc kéo thả",egui::FontId::proportional(12.0),muted());
+ response
 }
 fn short_label(s:&str,limit:usize)->String{
  if s.chars().count()<=limit{s.to_owned()}else{format!("{}…",s.chars().take(limit.saturating_sub(1)).collect::<String>())}
