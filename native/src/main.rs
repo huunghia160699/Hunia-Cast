@@ -35,7 +35,6 @@ impl Cast {
  fn projection_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
    let project_label=match self.selected.and_then(|i|self.files.get(i)).map(|c|source_kind(&c.path)){Some("PPT")=>"Chiếu PPT",Some("Video")=>"Chiếu video",Some("PDF")=>"Chiếu PDF",Some("Web")=>"Chiếu web",Some("Shortcut")=>"Chiếu ứng dụng",_=>"Chiếu ảnh"};
    #[cfg(windows)] let project_label=if self.selected_window.is_some(){"Chiếu ứng dụng"}else{project_label};
-   ui.horizontal_wrapped(|ui|{
     let has_source=self.selected.and_then(|i|self.files.get(i)).is_some();
     #[cfg(windows)] let has_source=has_source||self.selected_window.is_some();
     let active=self.output_open;
@@ -90,21 +89,18 @@ impl Cast {
      ui.selectable_value(&mut self.fit_mode,FitMode::Fill,"Fill");
      ui.selectable_value(&mut self.fit_mode,FitMode::Stretch,"Stretch");
     }).response.on_hover_text("Tỷ lệ nội dung");
-   });
  }
  fn device_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
   let active=self.output_open;
   #[cfg(windows)] let active=active||self.ppt.is_some();
   let picker_width=(ui.available_width()-115.0).clamp(115.0,190.0);
-  ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-   if ui.add_sized([26.0,26.0],egui::Button::new("⚙")).on_hover_text("Cài đặt").clicked(){self.settings_open=true;}
-   if ui.add_sized([26.0,26.0],egui::Button::new(if self.control_full{"▣"}else{"□"})).on_hover_text("Toàn màn hình điều khiển").clicked(){self.control_full=!self.control_full;ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.control_full));}
-   if ui.add_sized([26.0,26.0],egui::Button::new("↻")).on_hover_text("Làm mới thiết bị").clicked(){self.monitor_tick=None;#[cfg(windows)]{self.window_tick=None;}ctx.request_repaint();}
-   egui::ComboBox::from_id_salt("monitor").width(picker_width).selected_text(self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.as_str()).unwrap_or("Chưa kết nối máy chiếu")).show_ui(ui,|ui|{
-    for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
-   });
-   ui.label(egui::RichText::new("●").size(11.0).color(if active{rgb(0x92c9a8)}else{rgb(0x666666)})).on_hover_text(if active{"Đang trình chiếu"}else{"Chưa trình chiếu"});
+  ui.label(egui::RichText::new("●").size(11.0).color(if active{rgb(0x92c9a8)}else{rgb(0x666666)})).on_hover_text(if active{"Đang trình chiếu"}else{"Chưa trình chiếu"});
+  egui::ComboBox::from_id_salt("monitor").width(picker_width).selected_text(self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.as_str()).unwrap_or("Chưa kết nối máy chiếu")).show_ui(ui,|ui|{
+   for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
   });
+  if ui.add_sized([26.0,26.0],egui::Button::new("↻")).on_hover_text("Làm mới thiết bị").clicked(){self.monitor_tick=None;#[cfg(windows)]{self.window_tick=None;}ctx.request_repaint();}
+  if ui.add_sized([26.0,26.0],egui::Button::new(if self.control_full{"▣"}else{"□"})).on_hover_text("Toàn màn hình điều khiển").clicked(){self.control_full=!self.control_full;ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.control_full));}
+  if ui.add_sized([26.0,26.0],egui::Button::new("⚙")).on_hover_text("Cài đặt").clicked(){self.settings_open=true;}
  }
  fn display_ratio(&self)->f32{
   self.monitors.get(self.monitor).filter(|m|!m.primary&&m.w>0&&m.h>0).map(|m|m.w as f32/m.h as f32).unwrap_or(if self.widescreen{16.0/9.0}else{4.0/3.0})
@@ -668,18 +664,23 @@ impl eframe::App for Cast {
     });
    });
   }
-  egui::TopBottomPanel::bottom("projection-toolbar").resizable(false).frame(console_frame(0x202020)).show(ctx,|ui|{
+  egui::TopBottomPanel::bottom("projection-toolbar").resizable(false).frame(egui::Frame::NONE.fill(rgb(0x202020)).inner_margin(egui::Margin::symmetric(7,3))).show(ctx,|ui|{
    projection_band(ui,band_width,|ui|{
+    ui.spacing_mut().item_spacing.y=2.0;
     if ui.available_width()>=740.0{
+     // One horizontal layout for all controls: a single baseline and no
+     // nested height allocation that can offset the two button groups.
      ui.horizontal(|ui|{
-      ui.allocate_ui_with_layout(egui::vec2(430.0,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
-       ui.set_width(430.0);self.projection_controls(ui,ctx);
-      });
+      self.projection_controls(ui,ctx);
+      ui.add_space((ui.available_width()-305.0).max(0.0));
       self.device_controls(ui,ctx);
      });
     }else{
-     self.device_controls(ui,ctx);
-     self.projection_controls(ui,ctx);
+     ui.horizontal_wrapped(|ui|{self.projection_controls(ui,ctx);});
+     ui.horizontal(|ui|{
+      ui.add_space((ui.available_width()-305.0).max(0.0));
+      self.device_controls(ui,ctx);
+     });
     }
     if !self.status.is_empty(){
      ui.horizontal(|ui|{
@@ -879,6 +880,7 @@ fn program_rect(area:egui::Rect,ratio:f32)->egui::Rect{
 fn projection_band(ui:&mut egui::Ui,measured_width:f32,contents:impl FnOnce(&mut egui::Ui)){
  let available=ui.available_width().max(1.0);
  let width=if measured_width>0.0{measured_width.max(440.0).min(available)}else{available};
+ if (available-width).abs()<=2.0{contents(ui);return;}
  ui.horizontal(|ui|{
   ui.spacing_mut().item_spacing.x=0.0;
   ui.add_space((available-width)*0.5);
