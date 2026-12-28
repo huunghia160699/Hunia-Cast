@@ -476,6 +476,7 @@ impl eframe::App for Cast {
     if ui.button("Full").clicked(){self.full=!self.full;}
     if ui.button("Chiếu").clicked() || std::mem::take(&mut self.project_requested) {
      self.project_requested=false;
+     self.full=true;
      self.refresh_preview(ctx);
      #[cfg(windows)] if self.selected_window.is_none(){
       if let Some(path)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.clone()).filter(|p|is_shortcut(p)){self.launch_shortcut(&path);return;}
@@ -509,7 +510,7 @@ impl eframe::App for Cast {
       }
      }else{self.status="Hãy chọn màn hình phụ".into();}
     }
-    if ui.button("Kiểm tra").clicked() && self.monitors.get(self.monitor).is_some_and(|m|!m.primary){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} self.awaiting_frame=false;self.load_started=None;self.previous=None;self.transition_start=None;self.output_open=true;self.test=true;self.blackout=false;}
+    if ui.button("Kiểm tra").clicked() && self.monitors.get(self.monitor).is_some_and(|m|!m.primary){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} self.awaiting_frame=false;self.load_started=None;self.previous=None;self.transition_start=None;self.full=true;self.output_open=true;self.test=true;self.blackout=false;}
     if ui.button("Màn đen").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F6)){
      let target=!self.blackout;
      #[cfg(windows)] if let Some(p)=&self.ppt{match p.blackout(target){Ok(())=>self.blackout=target,Err(e)=>self.status=e.to_string()}}else{self.blackout=target;}
@@ -576,12 +577,12 @@ impl eframe::App for Cast {
    let scale=ctx.pixels_per_point();
    let pos=egui::pos2(m.x as f32/scale,m.y as f32/scale);
    let full=self.full;
-   let live=self.live.clone(); let black=self.blackout; let test=self.test;let mode=self.fit_mode;let previous=self.previous.clone();let started=self.transition_start;let transition=self.transition;let transition_ms=self.transition_ms;let ratio=if self.widescreen{16.0/9.0}else{4.0/3.0};
+   let live=self.live.clone(); let black=self.blackout; let test=self.test;let mode=self.fit_mode;let previous=self.previous.clone();let started=self.transition_start;let transition=self.transition;let transition_ms=self.transition_ms;
    let mut closed=false;
-   ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_position(pos).with_inner_size([960.0,540.0]).with_fullscreen(full),|ctx,_|{
+   ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_position(pos).with_inner_size(if full {[m.w as f32/scale,m.h as f32/scale]}else{[960.0,540.0]}).with_decorations(!full).with_fullscreen(full),|ctx,_|{
     closed=ctx.input(|i|i.viewport().close_requested());
     if ctx.input(|i|i.key_pressed(egui::Key::F11)){self.full=!self.full;}
-    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{let area=ui.available_rect_before_wrap();let w=area.width().min(area.height()*ratio);let rect=egui::Rect::from_center_size(area.center(),egui::vec2(w,w/ratio));paint_output(ui,rect,live.as_ref(),black,test,mode);paint_transition(ui,rect,previous.as_ref(),started,transition,mode,black||test,transition_ms);});
+    egui::CentralPanel::default().frame(egui::Frame::NONE.fill(egui::Color32::BLACK)).show(ctx,|ui|{let area=ui.available_rect_before_wrap();let rect=area;paint_output(ui,rect,live.as_ref(),black,test,mode);paint_transition(ui,rect,previous.as_ref(),started,transition,mode,black||test,transition_ms);});
    });
    if closed {self.awaiting_frame=false;self.load_started=None;self.previous=None;self.transition_start=None;self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
   } else if self.output_open {self.output_open=false; #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}self.status="Hãy kết nối và chọn màn hình phụ.".into();}
