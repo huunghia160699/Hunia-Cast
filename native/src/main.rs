@@ -69,7 +69,7 @@ impl Cast {
   let monitor=prefs.display.and_then(|d|monitors.iter().position(|m|!m.primary&&(m.x,m.y,m.w,m.h)==d)).unwrap_or(monitor);
   #[cfg(windows)] capture::set_fps(prefs.capture_fps);
   audio::set_device(prefs.audio_device.clone());
-  Self { orientation:prefs.orientation.min(5),audio_device:prefs.audio_device,capture_fps:prefs.capture_fps.clamp(15,60),transition_ms:prefs.transition_ms.clamp(100,1500),files, library, book, selected, soundboard: soundboard::Soundboard::load(), widescreen:prefs.widescreen,fit_mode:prefs.fit,transition:prefs.transition,monitors,monitor,full:prefs.full,..Default::default() }
+  Self { orientation:0,audio_device:prefs.audio_device,capture_fps:prefs.capture_fps.clamp(15,60),transition_ms:prefs.transition_ms.clamp(100,1500),files, library, book, selected, soundboard: soundboard::Soundboard::load(), widescreen:prefs.widescreen,fit_mode:prefs.fit,transition:prefs.transition,monitors,monitor,full:prefs.full,..Default::default() }
  }
  fn save(&mut self) {
   self.book.entries[self.book.active].cues=self.files.clone();
