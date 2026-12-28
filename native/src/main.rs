@@ -24,7 +24,7 @@ enum FitMode{#[default] Fit,Fill,Stretch}
 #[derive(Clone,Copy,Default,PartialEq,Eq,Serialize,Deserialize)]
 enum Transition{#[default] Cut,Fade,Dissolve}
 #[derive(Default)]
-struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { program_width:f32, control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
 struct Preferences{orientation:u8,audio_device:Option<String>,capture_fps:u32,transition_ms:u32,widescreen:bool,fit:FitMode,transition:Transition,full:bool,display:Option<(i32,i32,i32,i32)>}
@@ -518,26 +518,33 @@ impl eframe::App for Cast {
     });
    }
   });
+  // The projector and its toolbars share the measured content width.
+  // Audio remains below, using the full control-column width.
+  let band_width=self.program_width;
   egui::TopBottomPanel::top("output-devices").frame(console_frame(0x202020)).show(ctx,|ui|{
-   ui.horizontal(|ui|{
-    let active=self.output_open;
-    #[cfg(windows)] let active=active||self.ppt.is_some();
-    ui.label(egui::RichText::new(if active{"● Đang chiếu"}else{"Đầu ra"}).size(11.0).color(if active{rgb(0x92c9a8)}else{muted()}));
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-     if ui.button("⚙").on_hover_text("Cài đặt").clicked(){self.settings_open=true;}
-     if ui.button(if self.control_full{"▣"}else{"□"}).on_hover_text("Toàn màn hình điều khiển").clicked(){self.control_full=!self.control_full;ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.control_full));}
-     if ui.button("↻").on_hover_text("Làm mới thiết bị").clicked(){self.monitor_tick=None;#[cfg(windows)]{self.window_tick=None;}ctx.request_repaint();}
-     egui::ComboBox::from_id_salt("monitor").width(225.0).selected_text(self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.as_str()).unwrap_or("Chưa kết nối máy chiếu")).show_ui(ui,|ui|{
-      for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
+   projection_band(ui,band_width,|ui|{
+    ui.horizontal(|ui|{
+     let active=self.output_open;
+     #[cfg(windows)] let active=active||self.ppt.is_some();
+     let picker_width=(ui.available_width()*0.42).clamp(115.0,225.0);
+     let status_width=(ui.available_width()-picker_width-120.0).max(24.0);
+     if self.status.is_empty(){
+      if active{ui.add_sized([status_width,26.0],egui::Label::new(egui::RichText::new("● Đang chiếu").size(11.0).color(rgb(0x92c9a8))).truncate());}
+      else{ui.add_space(status_width);}
+     }else{
+      if ui.small_button("×").on_hover_text("Đóng thông báo").clicked(){self.status.clear();}
+      ui.add_sized([(status_width-29.0).max(15.0),26.0],egui::Label::new(egui::RichText::new(self.status.as_str()).size(11.0).color(rgb(0xa6c3d7))).truncate()).on_hover_text(self.status.as_str());
+     }
+     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+      if ui.button("⚙").on_hover_text("Cài đặt").clicked(){self.settings_open=true;}
+      if ui.button(if self.control_full{"▣"}else{"□"}).on_hover_text("Toàn màn hình điều khiển").clicked(){self.control_full=!self.control_full;ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.control_full));}
+      if ui.button("↻").on_hover_text("Làm mới thiết bị").clicked(){self.monitor_tick=None;#[cfg(windows)]{self.window_tick=None;}ctx.request_repaint();}
+      egui::ComboBox::from_id_salt("monitor").width(picker_width).selected_text(self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.as_str()).unwrap_or("Chưa kết nối máy chiếu")).show_ui(ui,|ui|{
+       for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
+      });
      });
     });
    });
-   if !self.status.is_empty(){
-    ui.horizontal(|ui|{
-     if ui.small_button("×").on_hover_text("Đóng thông báo").clicked(){self.status.clear();}
-     ui.add(egui::Label::new(egui::RichText::new(self.status.as_str()).size(11.0).color(rgb(0xa6c3d7))).truncate()).on_hover_text(self.status.as_str());
-    });
-   }
   });
   egui::TopBottomPanel::bottom("mixer").exact_height(if ctx.available_rect().width()<680.0{185.0}else{156.0}).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
    #[cfg(windows)] let player=&mut self.player;
@@ -561,6 +568,7 @@ impl eframe::App for Cast {
    });
   });
   egui::TopBottomPanel::bottom("projection-tools").resizable(false).frame(console_frame(0x202020)).show(ctx,|ui|{
+   projection_band(ui,band_width,|ui|{
    let project_label=match self.selected.and_then(|i|self.files.get(i)).map(|c|source_kind(&c.path)){Some("PPT")=>"Chiếu PPT",Some("Video")=>"Chiếu video",Some("PDF")=>"Chiếu PDF",Some("Web")=>"Chiếu web",Some("Shortcut")=>"Chiếu ứng dụng",_=>"Chiếu ảnh"};
    #[cfg(windows)] let project_label=if self.selected_window.is_some(){"Chiếu ứng dụng"}else{project_label};
    ui.horizontal_wrapped(|ui|{
@@ -649,13 +657,16 @@ impl eframe::App for Cast {
      if ui.button("Slide tiếp").clicked(){if let Err(e)=p.next(){self.status=e.to_string();}}
     });
    }
+   });
   });
   egui::CentralPanel::default().frame(console_frame(0x202020)).show(ctx,|ui|{
-   let ratio=self.display_ratio();
-   let (area,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),ui.available_height().max(1.0)),egui::Sense::hover());
-   ui.painter().rect_filled(area,0.0,rgb(0x171717));
-   let width=area.width().min(area.height()*ratio).max(1.0);
-   let rect=egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio));
+   let area=ui.available_rect_before_wrap();
+   let rect=program_rect(area,self.display_ratio());
+   if (self.program_width-rect.width()).abs()>0.5{
+    self.program_width=rect.width();ctx.request_repaint();
+   }
+   // Only allocate and paint the actual projector rectangle; no side gutters.
+   ui.allocate_rect(rect,egui::Sense::hover());
    let program=self.live.as_ref();
    #[cfg(windows)] let program=if self.ppt.is_some(){self.ppt_live_texture.as_ref()}else{program};
    paint_output(ui,rect,program,self.blackout,self.test,self.fit_mode,self.orientation);paint_transition(ui,rect,self.previous.as_ref(),self.transition_start,self.transition,self.fit_mode,self.blackout||self.test,self.transition_ms,self.orientation);
@@ -805,6 +816,49 @@ fn paint_transition(ui:&egui::Ui,rect:egui::Rect,previous:Option<&egui::TextureH
 fn rgb(n:u32)->egui::Color32{egui::Color32::from_rgb((n>>16) as u8,(n>>8) as u8,n as u8)}
 fn muted()->egui::Color32{rgb(0xa4a4a4)}
 fn console_frame(color:u32)->egui::Frame{egui::Frame::NONE.fill(rgb(color)).inner_margin(egui::Margin::same(7))}
+// Center the actual output, whether the control window is width- or height-limited.
+fn program_rect(area:egui::Rect,ratio:f32)->egui::Rect{
+ let ratio=if ratio.is_finite()&&ratio>0.0{ratio}else{16.0/9.0};
+ let width=area.width().max(0.0).min(area.height().max(0.0)*ratio);
+ egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio))
+}
+// Keep the device and action bars aligned with the measured projector width.
+// On very narrow/portrait outputs allow a minimum working width for controls.
+fn projection_band(ui:&mut egui::Ui,measured_width:f32,contents:impl FnOnce(&mut egui::Ui)){
+ let available=ui.available_width().max(1.0);
+ let width=if measured_width>0.0{measured_width.max(440.0).min(available)}else{available};
+ ui.horizontal(|ui|{
+  ui.spacing_mut().item_spacing.x=0.0;
+  ui.add_space((available-width)*0.5);
+  ui.allocate_ui_with_layout(egui::vec2(width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
+   ui.set_width(width);
+   ui.spacing_mut().item_spacing.x=5.0;
+   contents(ui);
+  });
+ });
+}
+#[cfg(test)]
+mod program_layout_tests{
+ use super::*;
+ #[test]
+ fn output_uses_only_aspect_fitted_area(){
+  let viewport=egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1593.0,640.0));
+  for ratio in [16.0/9.0,4.0/3.0]{
+   let r=program_rect(viewport,ratio);
+   assert!((r.height()-640.0).abs()<0.01);
+   assert!((r.width()/r.height()-ratio).abs()<0.001);
+   assert!(r.width()<viewport.width());
+   assert_eq!(r.center(),viewport.center());
+  }
+ }
+ #[test]
+ fn output_fits_narrow_workspace(){
+  let viewport=egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(500.0,600.0));
+  let r=program_rect(viewport,16.0/9.0);
+  assert!((r.width()-500.0).abs()<0.01);
+  assert!(r.height()<viewport.height());
+ }
+}
 fn short_label(s:&str,limit:usize)->String{
  if s.chars().count()<=limit{s.to_owned()}else{format!("{}…",s.chars().take(limit.saturating_sub(1)).collect::<String>())}
 }
