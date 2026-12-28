@@ -604,31 +604,9 @@ impl eframe::App for Cast {
     });
    }
   });
-  // Put all common actions in one compact toolbar above the actual program.
-  // A narrower 4:3/portrait workspace wraps the device controls onto a second row.
+  // Reserve the playback console first. The combined toolbar is docked
+  // immediately below the program after optional source navigation.
   let band_width=self.program_width;
-  egui::TopBottomPanel::top("projection-toolbar").frame(console_frame(0x202020)).show(ctx,|ui|{
-   projection_band(ui,band_width,|ui|{
-    if ui.available_width()>=740.0{
-     ui.horizontal(|ui|{
-      ui.allocate_ui_with_layout(egui::vec2(430.0,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
-       ui.set_width(430.0);self.projection_controls(ui,ctx);
-      });
-      self.device_controls(ui,ctx);
-     });
-    }else{
-     self.device_controls(ui,ctx);
-     self.projection_controls(ui,ctx);
-    }
-    if !self.status.is_empty(){
-     ui.horizontal(|ui|{
-      if ui.small_button("×").on_hover_text("Đóng thông báo").clicked(){self.status.clear();}
-      let color=if self.status.starts_with("Lỗi")||self.status.contains("không còn tồn tại"){rgb(0xefb1a0)}else{muted()};
-      ui.add(egui::Label::new(egui::RichText::new(self.status.as_str()).size(11.0).color(color)).truncate()).on_hover_text(self.status.as_str());
-     });
-    }
-   });
-  });
   egui::TopBottomPanel::bottom("mixer").exact_height(if ctx.available_rect().width()<680.0{185.0}else{156.0}).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
    #[cfg(windows)] let player=&mut self.player;
    self.soundboard.show(ui,&mut self.audio,&mut self.status,|ui|{
@@ -690,6 +668,28 @@ impl eframe::App for Cast {
     });
    });
   }
+  egui::TopBottomPanel::bottom("projection-toolbar").resizable(false).frame(console_frame(0x202020)).show(ctx,|ui|{
+   projection_band(ui,band_width,|ui|{
+    if ui.available_width()>=740.0{
+     ui.horizontal(|ui|{
+      ui.allocate_ui_with_layout(egui::vec2(430.0,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
+       ui.set_width(430.0);self.projection_controls(ui,ctx);
+      });
+      self.device_controls(ui,ctx);
+     });
+    }else{
+     self.device_controls(ui,ctx);
+     self.projection_controls(ui,ctx);
+    }
+    if !self.status.is_empty(){
+     ui.horizontal(|ui|{
+      if ui.small_button("×").on_hover_text("Đóng thông báo").clicked(){self.status.clear();}
+      let color=if self.status.starts_with("Lỗi")||self.status.contains("không còn tồn tại"){rgb(0xefb1a0)}else{muted()};
+      ui.add(egui::Label::new(egui::RichText::new(self.status.as_str()).size(11.0).color(color)).truncate()).on_hover_text(self.status.as_str());
+     });
+    }
+   });
+  });
   egui::CentralPanel::default().frame(console_frame(0x202020)).show(ctx,|ui|{
    let area=ui.available_rect_before_wrap();
    // Store the *available* stage height, not the fitted image height. This
