@@ -86,6 +86,8 @@ impl PowerPoint {
         if let Some(view) = &self.view { invoke(view,name,DISPATCH_METHOD,vec![])?; }
         Ok(())
     }
+    // Retained for future PowerPoint COM integration.
+    #[allow(dead_code)]
     pub fn application(&self) -> Option<&IDispatch> {
         self.application.as_ref()
     }

@@ -161,7 +161,7 @@ impl Soundboard {
                             let hint = format!("{} · {}{}", if tag.background { "Nhạc nền" } else { "Hiệu ứng" },
                                 tag.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy()).unwrap_or_else(|| "Chưa gán tệp".into()),
                                 if i < 9 { format!(" · Ctrl+{}", i+1) } else { String::new() });
-                            egui::Frame::NONE.fill(crate::rgb(0x303030)).stroke(egui::Stroke::new(1.0,crate::rgb(0x484848))).corner_radius(egui::CornerRadius::same(4)).show(ui, |ui| {
+                            egui::Frame::NONE.fill(crate::rgb(0x303030)).stroke(egui::Stroke::new(1.0_f32,crate::rgb(0x484848))).corner_radius(egui::CornerRadius::same(4)).show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     if ui.add(egui::Button::new(crate::short_label(&label,23)).frame(false)).on_hover_text(hint).clicked() {
                                         action = Some(if assigned && !missing { Action::Play(i) } else { Action::Assign(i) });

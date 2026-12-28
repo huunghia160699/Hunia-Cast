@@ -56,6 +56,8 @@ impl SwapOutput{
    self.target=target;Ok(())
   }
  }
+ // Reserved for the planned native D3D11 presentation path.
+ #[allow(dead_code)]
  pub fn resize(&mut self,width:u32,height:u32)->windows::core::Result<()>{
   if width==0||height==0{return Ok(());}
   self.target=None;
@@ -77,6 +79,7 @@ impl SwapOutput{
 impl SwapOutput{
  /// Upload an exact-size BGRA frame to the current swap-chain back buffer.
  /// Scaling and shader sampling are deliberately separate from this upload path.
+ #[allow(dead_code)] // Reserved until the D3D11 frame upload path is connected.
  pub fn present_bgra(&self,width:u32,height:u32,pixels:&[u8],vsync:bool)->windows::core::Result<()>{
   let invalid=||windows::core::Error::from_hresult(windows::core::HRESULT(0x80070057u32 as i32));
   let pitch=width.checked_mul(4).ok_or_else(invalid)?;

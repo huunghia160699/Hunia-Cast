@@ -41,7 +41,7 @@ impl Cast {
     let active=self.output_open;
     #[cfg(windows)] let active=active||self.ppt.is_some();
     let requested=std::mem::take(&mut self.project_requested);
-    if ui.add_enabled(has_source,egui::Button::new(project_label).fill(rgb(0x236da8)).stroke(egui::Stroke::new(1.0,rgb(0x4389bf)))).on_hover_text("Trình chiếu (F5)").clicked() || (requested&&has_source) {
+    if ui.add_enabled(has_source,egui::Button::new(project_label).fill(rgb(0x236da8)).stroke(egui::Stroke::new(1.0_f32,rgb(0x4389bf)))).on_hover_text("Trình chiếu (F5)").clicked() || (requested&&has_source) {
      self.project_requested=false;
      self.full=true;
      self.refresh_preview(ctx);
@@ -83,7 +83,7 @@ impl Cast {
      #[cfg(windows)] if let Some(p)=&self.ppt{match p.blackout(target){Ok(())=>self.blackout=target,Err(e)=>self.status=e.to_string()}}else{self.blackout=target;}
      #[cfg(not(windows))]{self.blackout=target;}
     }
-    if ui.add_enabled(active,egui::Button::new(egui::RichText::new("Dừng").color(rgb(0xeeb6b6))).fill(rgb(0x392b2b)).stroke(egui::Stroke::new(1.0,rgb(0x744747)))).on_hover_text("Dừng trình chiếu (F7)").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
+    if ui.add_enabled(active,egui::Button::new(egui::RichText::new("Dừng").color(rgb(0xeeb6b6))).fill(rgb(0x392b2b)).stroke(egui::Stroke::new(1.0_f32,rgb(0x744747)))).on_hover_text("Dừng trình chiếu (F7)").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
     ui.separator();
     egui::ComboBox::from_id_salt("fit-mode").width(58.0).selected_text(match self.fit_mode{FitMode::Fit=>"Fit",FitMode::Fill=>"Fill",FitMode::Stretch=>"Stretch"}).show_ui(ui,|ui|{
      ui.selectable_value(&mut self.fit_mode,FitMode::Fit,"Fit");
@@ -281,7 +281,7 @@ impl eframe::App for Cast {
    ctx.request_repaint_after(std::time::Duration::from_millis(30));
    if let Some(result)=job.poll(){self.preview_video=None;if let Some(image)=result{
     let texture=ctx.load_texture("video-thumbnail",image,egui::TextureOptions::LINEAR);
-    if let Some(path)=self.preview_path.clone(){self.thumbnail_cache.retain(|(p,_)|p!=&path);self.thumbnail_cache.push((path,texture.clone()));while self.thumbnail_cache.len()>24||self.thumbnail_cache.iter().map(|(_,t)|{let [w,h]=t.size();w.saturating_mul(h).saturating_mul(4)}).sum::<usize>()>32*1024*1024{self.thumbnail_cache.remove(0);}}
+    if let Some(path)=self.preview_path.clone(){self.thumbnail_cache.retain(|(p,_)|p!=&path);self.thumbnail_cache.push((path,texture.clone()));while self.thumbnail_cache.len()>24||self.thumbnail_cache.iter().map(|(_,t)|{let [w,h]=t.size();w.saturating_mul(h).saturating_mul(4)}).sum::<usize>()>32*1024*1024{drop(self.thumbnail_cache.remove(0));}}
     self.preview=Some(texture);
    }}
   }
@@ -539,7 +539,7 @@ impl eframe::App for Cast {
        let edge=if row_selected{rgb(0x79b9ee)}else{rgb(0x484848)};
        let row=egui::Rect::from_min_size(r.min,egui::vec2(row_width,35.0));
        ui.painter().rect_filled(row,4.0,fill);
-       ui.painter().rect_stroke(row,4.0,egui::Stroke::new(1.0,edge),egui::StrokeKind::Inside);
+       ui.painter().rect_stroke(row,4.0,egui::Stroke::new(1.0_f32,edge),egui::StrokeKind::Inside);
        let paint=ui.painter().with_clip_rect(r);
        paint.text(r.left_center()+egui::vec2(5.0,0.0),egui::Align2::LEFT_CENTER,format!("{:02}",i+1),egui::FontId::proportional(10.0),muted());
        paint.text(r.left_top()+egui::vec2(25.0,4.0),egui::Align2::LEFT_TOP,short_label(&c.name,((r.width()-30.0)/6.0).max(4.0) as usize),egui::FontId::proportional(11.0),if missing{rgb(0xefb1a0)}else{rgb(0xe7e7e7)});
@@ -548,7 +548,7 @@ impl eframe::App for Cast {
        if response.double_clicked(){self.project_requested=true;}
        if response.drag_started()&&self.query.is_empty(){self.drag_cue=Some(i);}
        if self.drag_cue.is_some()&&r.contains(ui.input(|v|v.pointer.hover_pos().unwrap_or(egui::Pos2::ZERO))){
-        ui.painter().line_segment([r.left_bottom(),r.right_bottom()],egui::Stroke::new(2.0,rgb(0x79b9ee)));
+        ui.painter().line_segment([r.left_bottom(),r.right_bottom()],egui::Stroke::new(2.0_f32,rgb(0x79b9ee)));
         if ui.input(|v|v.pointer.any_released()){reorder=self.drag_cue.map(|from|(from,i));}
        }
        response.on_hover_text(c.name.as_str());
@@ -594,8 +594,8 @@ impl eframe::App for Cast {
        if selected||response.hovered(){ui.painter().rect_filled(r,4.0,if selected{rgb(0x263f52)}else{rgb(0x393939)});}
        let icon=egui::Rect::from_center_size(r.center(),egui::vec2(20.0,16.0));
        let color=if selected{rgb(0x79b9ee)}else{rgb(0xa4a4a4)};
-       ui.painter().rect_stroke(icon,2.0,egui::Stroke::new(1.3,color),egui::StrokeKind::Inside);
-       ui.painter().line_segment([icon.left_top()+egui::vec2(0.0,4.0),icon.right_top()+egui::vec2(0.0,4.0)],egui::Stroke::new(1.0,color));
+       ui.painter().rect_stroke(icon,2.0,egui::Stroke::new(1.3_f32,color),egui::StrokeKind::Inside);
+       ui.painter().line_segment([icon.left_top()+egui::vec2(0.0,4.0),icon.right_top()+egui::vec2(0.0,4.0)],egui::Stroke::new(1.0_f32,color));
        ui.painter().text(icon.center()+egui::vec2(0.0,2.0),egui::Align2::CENTER_CENTER,w.title.chars().take(2).collect::<String>().to_uppercase(),egui::FontId::proportional(8.0),color);
        if response.clicked(){self.selected_window=if selected{None}else{Some(w.handle)};if !selected{self.selected=None;}}
        response.on_hover_text(format!("{}{}",w.title,if w.minimized{" (Thu nhỏ)"}else{""}));
@@ -711,7 +711,7 @@ impl eframe::App for Cast {
    let program=self.live.as_ref();
    #[cfg(windows)] let program=if self.ppt.is_some(){self.ppt_live_texture.as_ref()}else{program};
    paint_output(ui,rect,program,self.blackout,self.test,self.fit_mode,self.orientation);paint_transition(ui,rect,self.previous.as_ref(),self.transition_start,self.transition,self.fit_mode,self.blackout||self.test,self.transition_ms,self.orientation);
-   ui.painter().rect_stroke(rect,0.0,egui::Stroke::new(1.0,rgb(0x3b3b3b)),egui::StrokeKind::Inside);
+   ui.painter().rect_stroke(rect,0.0,egui::Stroke::new(1.0_f32,rgb(0x3b3b3b)),egui::StrokeKind::Inside);
    if program.is_none()&&!self.blackout&&!self.test{
     ui.painter().text(rect.center(),egui::Align2::CENTER_CENTER,if self.awaiting_frame{"Đang tải nguồn…"}else{"Chưa trình chiếu"},egui::FontId::proportional(13.0),muted());
    }
@@ -935,7 +935,7 @@ fn drop_target(ui:&mut egui::Ui,height:f32)->egui::Response{
  let r=rect.shrink(1.0);
  let color=if response.hovered(){rgb(0x79b9ee)}else{rgb(0x555555)};
  if response.hovered(){ui.painter().rect_filled(r,3.0,rgb(0x263540));}
- let stroke=egui::Stroke::new(1.0,color);
+ let stroke=egui::Stroke::new(1.0_f32,color);
  for (a,b) in [(r.left_top(),r.right_top()),(r.right_top(),r.right_bottom()),(r.right_bottom(),r.left_bottom()),(r.left_bottom(),r.left_top())]{
   let delta=b-a;let length=delta.length();
   if length<=0.0{continue;}
@@ -962,10 +962,10 @@ fn apply_console_theme(ctx:&egui::Context){
  let mut v=egui::Visuals::dark();
  v.panel_fill=rgb(0x202020);v.window_fill=rgb(0x252525);v.extreme_bg_color=rgb(0x1c1c1c);
  v.faint_bg_color=rgb(0x252525);v.override_text_color=Some(rgb(0xe7e7e7));
- v.selection.bg_fill=rgb(0x263f52);v.selection.stroke=egui::Stroke::new(1.0,rgb(0x79b9ee));
+ v.selection.bg_fill=rgb(0x263f52);v.selection.stroke=egui::Stroke::new(1.0_f32,rgb(0x79b9ee));
  for (widget,fill,edge) in [(&mut v.widgets.inactive,0x313131,0x484848),(&mut v.widgets.hovered,0x404040,0x646464),(&mut v.widgets.active,0x263f52,0x79b9ee),(&mut v.widgets.noninteractive,0x252525,0x383838),(&mut v.widgets.open,0x303030,0x484848)]{
-  widget.bg_fill=rgb(fill);widget.weak_bg_fill=rgb(fill);widget.bg_stroke=egui::Stroke::new(1.0,rgb(edge));widget.corner_radius=egui::CornerRadius::same(4);
-  widget.fg_stroke=egui::Stroke::new(1.0,rgb(0xe7e7e7));
+  widget.bg_fill=rgb(fill);widget.weak_bg_fill=rgb(fill);widget.bg_stroke=egui::Stroke::new(1.0_f32,rgb(edge));widget.corner_radius=egui::CornerRadius::same(4);
+  widget.fg_stroke=egui::Stroke::new(1.0_f32,rgb(0xe7e7e7));
  }
  style.visuals=v;ctx.set_style(style);
 }
