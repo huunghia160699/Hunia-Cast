@@ -30,6 +30,82 @@ pub fn windows() -> Vec<WindowSource> {
     list
 }
 
+// Read the real caption/class icon without blocking the controller UI.
+// Called from a worker thread; borrowed HICONs must not be destroyed.
+pub fn window_icon(handle:usize)->Option<Vec<u8>>{
+ use windows_sys::Win32::Graphics::Gdi::{
+  CreateCompatibleDC,CreateDIBSection,SelectObject,DeleteObject,DeleteDC,GdiFlush,
+  BITMAPINFO,BI_RGB,DIB_RGB_COLORS,
+ };
+ use windows_sys::Win32::UI::WindowsAndMessaging::{
+  SendMessageTimeoutW,WM_GETICON,SMTO_ABORTIFHUNG,DrawIconEx,DI_NORMAL,
+  GCLP_HICON,GCLP_HICONSM,HICON,
+ };
+ #[cfg(target_pointer_width="64")]
+ use windows_sys::Win32::UI::WindowsAndMessaging::GetClassLongPtrW;
+ #[cfg(target_pointer_width="32")]
+ use windows_sys::Win32::UI::WindowsAndMessaging::GetClassLongW;
+ const SIZE:usize=32;
+ const BYTES:usize=SIZE*SIZE*4;
+ let hwnd=handle as HWND;
+ unsafe{
+  let mut icon:usize=0;
+  for kind in [2usize,0,1]{
+   let mut result=0usize;
+   if SendMessageTimeoutW(hwnd,WM_GETICON,kind,0,SMTO_ABORTIFHUNG,35,&mut result)!=0&&result!=0{
+    icon=result;break;
+   }
+  }
+  if icon==0{
+   #[cfg(target_pointer_width="64")]
+   {icon=GetClassLongPtrW(hwnd,GCLP_HICONSM);if icon==0{icon=GetClassLongPtrW(hwnd,GCLP_HICON);}}
+   #[cfg(target_pointer_width="32")]
+   {icon=GetClassLongW(hwnd,GCLP_HICONSM) as usize;if icon==0{icon=GetClassLongW(hwnd,GCLP_HICON) as usize;}}
+  }
+  if icon==0{return None;}
+  let dc=CreateCompatibleDC(std::ptr::null_mut());
+  if dc.is_null(){return None;}
+  let mut info:BITMAPINFO=std::mem::zeroed();
+  info.bmiHeader.biSize=std::mem::size_of_val(&info.bmiHeader) as u32;
+  info.bmiHeader.biWidth=SIZE as i32;info.bmiHeader.biHeight=-(SIZE as i32);
+  info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+  let mut bits:*mut std::ffi::c_void=std::ptr::null_mut();
+  let bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&mut bits,std::ptr::null_mut(),0);
+  if bitmap.is_null()||bits.is_null(){
+   if !bitmap.is_null(){DeleteObject(bitmap);}
+   DeleteDC(dc);return None;
+  }
+  let previous=SelectObject(dc,bitmap);
+  if previous.is_null()||previous as isize == -1{
+   DeleteObject(bitmap);DeleteDC(dc);return None;
+  }
+  let ptr=bits.cast::<u8>();
+  // Draw on black and white to reconstruct transparency for both alpha
+  // icons and legacy AND/XOR icons, without depending on DIB alpha writes.
+  std::ptr::write_bytes(ptr,0,BYTES);
+  let a=DrawIconEx(dc,0,0,icon as HICON,SIZE as i32,SIZE as i32,0,std::ptr::null_mut(),DI_NORMAL);
+  GdiFlush();
+  let black=std::slice::from_raw_parts(ptr,BYTES).to_vec();
+  std::ptr::write_bytes(ptr,255,BYTES);
+  let b=DrawIconEx(dc,0,0,icon as HICON,SIZE as i32,SIZE as i32,0,std::ptr::null_mut(),DI_NORMAL);
+  GdiFlush();
+  let white=std::slice::from_raw_parts(ptr,BYTES).to_vec();
+  SelectObject(dc,previous);
+  DeleteObject(bitmap);DeleteDC(dc);
+  if a==0||b==0{return None;}
+  let mut rgba=vec![0u8;BYTES];
+  for (i,(dark,light)) in black.chunks_exact(4).zip(white.chunks_exact(4)).enumerate(){
+   let difference=(0..3).map(|c|i32::from(light[c])-i32::from(dark[c])).sum::<i32>()/3;
+   let alpha=(255-difference).clamp(0,255) as u32;
+   if alpha!=0{
+    for c in 0..3{rgba[i*4+c]=(u32::from(dark[2-c])*255/alpha).min(255) as u8;}
+    rgba[i*4+3]=alpha as u8;
+   }
+  }
+  if rgba.chunks_exact(4).all(|pixel|pixel[3]==0){None}else{Some(rgba)}
+ }
+}
+
 use std::sync::{Arc,Mutex,atomic::{AtomicBool,AtomicU64,Ordering}};
 static FRAME_INTERVAL:AtomicU64=AtomicU64::new(33);
 pub fn set_fps(fps:u32){FRAME_INTERVAL.store(1000/u64::from(fps.clamp(15,60)),Ordering::Relaxed);}

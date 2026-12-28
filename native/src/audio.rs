@@ -16,7 +16,7 @@ pub fn output_stream()->Result<(rodio::OutputStream,rodio::OutputStreamHandle),S
 }
 use rodio::{Decoder,OutputStream,OutputStreamHandle,Sink,Source};
 use std::{path::Path,io::BufReader,fs::File,time::{Instant,Duration}};
-struct Track{sink:Sink,gain:f32}
+struct Track{sink:Sink,gain:f32,duration:Option<Duration>,looping:bool}
 pub struct Audio {
  background:Option<Track>, quick:Option<Sink>, outgoing:Option<Track>,
  handle:OutputStreamHandle, _stream:OutputStream,
@@ -34,15 +34,32 @@ impl Audio {
   if quick{sink.set_volume(self.master*self.effects);sink.append(source);self.quick=Some(sink);}
   else{
    sink.set_volume(0.0);
+   let duration=source.total_duration();
+   let looping=self.loop_music;
    if self.loop_music{sink.append(source.repeat_infinite());}else{sink.append(source);}
    self.outgoing=self.background.take().filter(|t|!t.sink.is_paused()&&!t.sink.empty());
-   self.background=Some(Track{sink,gain:0.0});
+   self.background=Some(Track{sink,gain:0.0,duration,looping});
    self.tick=Instant::now();
   }
   Ok(())
  }
  pub fn stop(&mut self,quick:bool){if quick{self.quick=None;}else{self.outgoing=self.background.take().filter(|t|!t.sink.is_paused()&&!t.sink.empty());self.tick=Instant::now();}}
  pub fn toggle_music(&self){if let Some(t)=&self.background{if t.sink.is_paused(){t.sink.play();}else{t.sink.pause();}}}
+ // Report the actual music sink position, not a UI-only timer.
+ pub fn music_transport(&self)->Option<(bool,f32,f32,bool)>{
+  let track=self.background.as_ref().filter(|t|!t.sink.empty())?;
+  let duration=track.duration.map(|d|d.as_secs_f32()).unwrap_or(0.0);
+  let mut position=track.sink.get_pos().as_secs_f32();
+  if duration>0.0{position=if track.looping{position%duration}else{position.min(duration)};}
+  Some((!track.sink.is_paused(),position,duration,duration>0.0&&!track.looping))
+ }
+ pub fn seek_music(&self,seconds:f32)->Result<(),String>{
+  let track=self.background.as_ref().ok_or_else(||"Chưa có nhạc nền".to_string())?;
+  let duration=track.duration.ok_or_else(||"Tệp không có thời lượng xác định".to_string())?.as_secs_f32();
+  if track.looping||!seconds.is_finite(){return Err("Không thể tua nguồn này".into());}
+  track.sink.try_seek(Duration::from_secs_f32(seconds.clamp(0.0,duration))).map_err(|e|e.to_string())
+ }
+ pub fn has_effect(&self)->bool{self.quick.as_ref().is_some_and(|s|!s.empty())}
  pub fn apply(&mut self){
   let dt=self.tick.elapsed().as_secs_f32().min(0.1);self.tick=Instant::now();
   if self.quick.as_ref().is_some_and(|s|s.empty()){self.quick=None;}

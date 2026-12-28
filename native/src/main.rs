@@ -24,12 +24,102 @@ enum FitMode{#[default] Fit,Fill,Stretch}
 #[derive(Clone,Copy,Default,PartialEq,Eq,Serialize,Deserialize)]
 enum Transition{#[default] Cut,Fade,Dissolve}
 #[derive(Default)]
-struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] window_icons:std::collections::HashMap<usize,Option<egui::TextureHandle>>, #[cfg(windows)] window_icon_job:Option<std::sync::mpsc::Receiver<(usize,Option<Vec<u8>>)>>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
 struct Preferences{orientation:u8,audio_device:Option<String>,capture_fps:u32,transition_ms:u32,widescreen:bool,fit:FitMode,transition:Transition,full:bool,display:Option<(i32,i32,i32,i32)>}
 impl Default for Preferences{fn default()->Self{Self{orientation:0,audio_device:None,capture_fps:30,transition_ms:300,widescreen:true,fit:FitMode::Fit,transition:Transition::Cut,full:true,display:None}}}
 impl Cast {
+ #[cfg(windows)]
+ fn poll_window_icons(&mut self,ctx:&egui::Context){
+  self.window_icons.retain(|handle,_|self.windows.iter().any(|w|w.handle==*handle));
+  let mut done=false;
+  if let Some(rx)=&self.window_icon_job{
+   loop{match rx.try_recv(){
+    Ok((handle,rgba))=>{
+     if self.windows.iter().any(|w|w.handle==handle){
+      let icon=rgba.map(|pixels|ctx.load_texture(format!("window-icon-{handle:x}"),egui::ColorImage::from_rgba_unmultiplied([32,32],&pixels),egui::TextureOptions::LINEAR));
+      drop(self.window_icons.insert(handle,icon));
+     }
+    }
+    Err(std::sync::mpsc::TryRecvError::Empty)=>break,
+    Err(std::sync::mpsc::TryRecvError::Disconnected)=>{done=true;break;}
+   }}
+  }
+  if done{self.window_icon_job=None;}
+  if self.window_icon_job.is_none(){
+   let missing=self.windows.iter().map(|w|w.handle).filter(|h|!self.window_icons.contains_key(h)).collect::<Vec<_>>();
+   if !missing.is_empty(){
+    let (tx,rx)=std::sync::mpsc::channel();
+    self.window_icon_job=Some(rx);
+    let ctx=ctx.clone();
+    let _=std::thread::spawn(move||{
+     for handle in missing{if tx.send((handle,capture::window_icon(handle))).is_err(){break;}ctx.request_repaint();}
+     ctx.request_repaint();
+    });
+   }
+  }
+  if self.window_icon_job.is_some(){ctx.request_repaint_after(std::time::Duration::from_millis(80));}
+ }
+ #[cfg(windows)]
+ fn window_picker_ui(&mut self,ui:&mut egui::Ui,ctx:&egui::Context,max_height:f32){
+  ui.horizontal(|ui|{
+   section_title(ui,"Ứng dụng mở");
+   ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+    if ui.small_button("↻").on_hover_text("Làm mới cửa sổ").clicked(){self.window_tick=None;self.window_icons.retain(|_,icon|icon.is_some());ctx.request_repaint();}
+   });
+  });
+  egui::ScrollArea::vertical().id_salt("open-apps").max_height(max_height).auto_shrink([false,true]).show(ui,|ui|{
+   ui.horizontal_wrapped(|ui|{
+    for w in &self.windows{
+     if !w.title.to_lowercase().contains(&self.query.to_lowercase()){continue;}
+     let (r,response)=ui.allocate_exact_size(egui::vec2(32.0,32.0),egui::Sense::click());
+     let selected=self.selected_window==Some(w.handle);
+     if selected||response.hovered(){ui.painter().rect_filled(r,4.0,if selected{rgb(0x263f52)}else{rgb(0x393939)});}
+     if selected{ui.painter().rect_stroke(r,4.0,egui::Stroke::new(1.0_f32,rgb(0x79b9ee)),egui::StrokeKind::Inside);}
+     if let Some(Some(texture))=self.window_icons.get(&w.handle){
+      let icon=egui::Rect::from_center_size(r.center(),egui::vec2(26.0,26.0));
+      ui.painter().image(texture.id(),icon,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
+     }else{
+      let icon=egui::Rect::from_center_size(r.center(),egui::vec2(22.0,18.0));
+      let color=if selected{rgb(0x79b9ee)}else{muted()};
+      ui.painter().rect_stroke(icon,2.0,egui::Stroke::new(1.0_f32,color),egui::StrokeKind::Inside);
+      ui.painter().text(icon.center(),egui::Align2::CENTER_CENTER,w.title.chars().take(2).collect::<String>().to_uppercase(),egui::FontId::proportional(9.0),color);
+     }
+     if response.clicked(){self.selected_window=if selected{None}else{Some(w.handle)};if !selected{self.selected=None;}}
+     response.on_hover_text(format!("{}{}",w.title,if w.minimized{" (Thu nhỏ)"}else{""}));
+    }
+   });
+  });
+  if let Some(w)=self.windows.iter().find(|w|Some(w.handle)==self.selected_window){
+   ui.add(egui::Label::new(egui::RichText::new(w.title.as_str()).size(11.0).color(muted())).truncate()).on_hover_text(w.title.as_str());
+  }
+ }
+ fn selected_preview_ui(&mut self,ui:&mut egui::Ui,w:f32,selected_ratio:f32){
+   section_title(ui,"Xem trước");
+   let (area,response) = ui.allocate_exact_size(egui::vec2(w,w/selected_ratio),if self.interactive_preview{egui::Sense::click()}else{egui::Sense::hover()});
+   ui.painter().rect_filled(area,2.0,egui::Color32::BLACK);
+   let mut selected_preview=self.preview.as_ref();
+   #[cfg(windows)] if self.selected_window.is_some(){selected_preview=if self.capture.is_some()&&self.program_handle==self.selected_window{self.capture_texture.as_ref()}else{self.window_preview_texture.as_ref()};}
+   if let Some(t) = selected_preview {
+    let size = t.size_vec2(); let scale = (area.width()/size.x).min(area.height()/size.y);
+    let image_rect=egui::Rect::from_center_size(area.center(),size*scale);
+    ui.painter().image(t.id(),image_rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
+    #[cfg(windows)] if self.interactive_preview{
+     if let Some(handle)=self.selected_window{
+      if response.clicked()||response.double_clicked(){
+       if let Some(pos)=response.interact_pointer_pos().filter(|p|image_rect.contains(*p)){
+        if let Err(e)=capture::preview_click(handle,(pos.x-image_rect.left())/image_rect.width(),(pos.y-image_rect.top())/image_rect.height(),response.double_clicked()){self.status=e;}
+       }
+      }
+     }
+    }
+   }
+   if selected_preview.is_none(){
+    ui.painter().with_clip_rect(area).text(area.center(),egui::Align2::CENTER_CENTER,"Chưa có hình xem trước",egui::FontId::proportional(11.0),muted());
+   }
+
+ }
  // Compact, always-visible presentation controls. Projection execution and the
  // audience renderer remain unchanged.
  fn projection_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
@@ -430,6 +520,7 @@ impl eframe::App for Cast {
    self.window_tick=Some(std::time::Instant::now());
    self.windows=capture::windows();
   }
+  #[cfg(windows)] self.poll_window_icons(ctx);
   // Layout is derived only from the root viewport and selected display ratio.
   // Never feed the previous frame's measured panel sizes back into the layout.
   let workspace=ctx.screen_rect();
@@ -438,7 +529,7 @@ impl eframe::App for Cast {
   let sources_width=layout.sources_width;
   egui::SidePanel::left("sources").exact_width(sources_width).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
    ui.horizontal(|ui|{
-    ui.strong("Kịch bản sự kiện");
+    section_title(ui,"Kịch bản sự kiện");
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
      if ui.button("+").on_hover_text("Thêm tệp").clicked(){if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
      ui.menu_button("…",|ui|{
@@ -471,37 +562,33 @@ impl eframe::App for Cast {
      });
     });
    });
-   ui.label(egui::RichText::new("Xem trước").size(11.0).color(muted()));
-   let selected_ratio=self.display_ratio();
-   // A wider scenario column is for cue names and the list, not a giant preview.
-   let preview_height=(ui.available_height()*0.30).clamp(40.0,245.0);
-   let w = ui.available_width().min(preview_height*selected_ratio);
-   let (area,response) = ui.allocate_exact_size(egui::vec2(w,w/selected_ratio),if self.interactive_preview{egui::Sense::click()}else{egui::Sense::hover()});
-   ui.painter().rect_filled(area,2.0,egui::Color32::BLACK);
-   let mut selected_preview=self.preview.as_ref();
-   #[cfg(windows)] if self.selected_window.is_some(){selected_preview=if self.capture.is_some()&&self.program_handle==self.selected_window{self.capture_texture.as_ref()}else{self.window_preview_texture.as_ref()};}
-   if let Some(t) = selected_preview {
-    let size = t.size_vec2(); let scale = (area.width()/size.x).min(area.height()/size.y);
-    let image_rect=egui::Rect::from_center_size(area.center(),size*scale);
-    ui.painter().image(t.id(),image_rect,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
-    #[cfg(windows)] if self.interactive_preview{
-     if let Some(handle)=self.selected_window{
-      if response.clicked()||response.double_clicked(){
-       if let Some(pos)=response.interact_pointer_pos().filter(|p|image_rect.contains(*p)){
-        if let Err(e)=capture::preview_click(handle,(pos.x-image_rect.left())/image_rect.width(),(pos.y-image_rect.top())/image_rect.height(),response.double_clicked()){self.status=e;}
-       }
-      }
+   // On wider scenario panels put the running-window picker in the spare
+   // space next to the preview; keep the cue list full width below.
+   let available=ui.available_width();
+   let wide_sources=cfg!(windows)&&available>=420.0;
+   let ratio=self.display_ratio();
+   let preview_height=(ui.available_height()*0.26).clamp(40.0,220.0);
+   let preview_width=if wide_sources{(available*0.68).min(available-135.0)}else{available};
+   let preview_width=preview_width.min(preview_height*ratio).max(1.0);
+   if wide_sources{
+    ui.horizontal_top(|ui|{
+     ui.allocate_ui_with_layout(egui::vec2(preview_width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
+      ui.set_width(preview_width);self.selected_preview_ui(ui,preview_width,ratio);
+     });
+     #[cfg(windows)]{
+      ui.add_space(5.0);
+      let app_width=ui.available_width().max(90.0);
+      ui.allocate_ui_with_layout(egui::vec2(app_width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
+       ui.set_width(app_width);
+       self.window_picker_ui(ui,ctx,(preview_width/ratio-28.0).max(64.0));
+      });
      }
-    }
-   }
-   if selected_preview.is_none(){
-    ui.painter().with_clip_rect(area).text(area.center(),egui::Align2::CENTER_CENTER,"Chưa có hình xem trước",egui::FontId::proportional(11.0),muted());
-   }
-
+    });
+   }else{self.selected_preview_ui(ui,preview_width,ratio);}
    if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
     if ui.button("Mở website").clicked(){#[cfg(windows)] self.launch_website(&url);}
    }
-   ui.add_sized([ui.available_width(),26.0],egui::TextEdit::singleline(&mut self.query).hint_text("Tìm nguồn"));
+   search_field(ui,&mut self.query);
    ui.horizontal(|ui|{
     ui.label(egui::RichText::new("Tệp trình chiếu").size(11.0).color(muted()));
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(egui::RichText::new(self.files.len().to_string()).size(11.0).color(muted()));});
@@ -509,7 +596,7 @@ impl eframe::App for Cast {
    let mut action:Option<(usize,u8)>=None;
    let mut rename=None;
    let mut reorder=None;
-   let reserve=if cfg!(windows){100.0}else{0.0};
+   let reserve=if cfg!(windows)&&!wide_sources{100.0}else{0.0};
    let height=(ui.available_height()-reserve).max(44.0);
    egui::ScrollArea::vertical().id_salt("cue-list").max_height(height).auto_shrink([false,false]).show(ui,|ui|{
     let list_top=ui.cursor().min.y;
@@ -575,30 +662,7 @@ impl eframe::App for Cast {
      self.save();
     }
    }
-   #[cfg(windows)]{
-    ui.separator();
-    ui.horizontal(|ui|{
-     ui.label(egui::RichText::new("Ứng dụng đang mở").size(11.0).color(muted()));
-     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{if ui.small_button("↻").on_hover_text("Làm mới cửa sổ").clicked(){self.window_tick=None;ctx.request_repaint();}});
-    });
-    egui::ScrollArea::vertical().id_salt("open-apps").max_height(65.0).show(ui,|ui|{
-     ui.horizontal_wrapped(|ui|{
-      for w in &self.windows{
-       if !w.title.to_lowercase().contains(&self.query.to_lowercase()){continue;}
-       let (r,response)=ui.allocate_exact_size(egui::vec2(32.0,30.0),egui::Sense::click());
-       let selected=self.selected_window==Some(w.handle);
-       if selected||response.hovered(){ui.painter().rect_filled(r,4.0,if selected{rgb(0x263f52)}else{rgb(0x393939)});}
-       let icon=egui::Rect::from_center_size(r.center(),egui::vec2(20.0,16.0));
-       let color=if selected{rgb(0x79b9ee)}else{rgb(0xa4a4a4)};
-       ui.painter().rect_stroke(icon,2.0,egui::Stroke::new(1.3_f32,color),egui::StrokeKind::Inside);
-       ui.painter().line_segment([icon.left_top()+egui::vec2(0.0,4.0),icon.right_top()+egui::vec2(0.0,4.0)],egui::Stroke::new(1.0_f32,color));
-       ui.painter().text(icon.center()+egui::vec2(0.0,2.0),egui::Align2::CENTER_CENTER,w.title.chars().take(2).collect::<String>().to_uppercase(),egui::FontId::proportional(8.0),color);
-       if response.clicked(){self.selected_window=if selected{None}else{Some(w.handle)};if !selected{self.selected=None;}}
-       response.on_hover_text(format!("{}{}",w.title,if w.minimized{" (Thu nhỏ)"}else{""}));
-      }
-     });
-    });
-   }
+   #[cfg(windows)] if !wide_sources{ui.separator();self.window_picker_ui(ui,ctx,65.0);}
   });
   // Fixed-height bands keep the program geometry stable during playback.
   egui::TopBottomPanel::bottom("mixer").exact_height(layout.mixer_height).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
@@ -606,20 +670,26 @@ impl eframe::App for Cast {
    #[cfg(windows)] let player=&mut self.player;
    self.soundboard.show(ui,&mut self.audio,&mut self.status,|ui|{
     ui.horizontal(|ui|{
-     ui.label("Video");
+     ui.add_sized([42.0,26.0],egui::Label::new("Video"));
      #[cfg(windows)] if let Some(p)=player{
-      if ui.button(if p.ended||p.paused{"▶"}else{"Ⅱ"}).on_hover_text("Phát / Tạm dừng").clicked(){p.toggle();}
-      if ui.button("↤").on_hover_text("Về đầu").clicked(){p.replay();}
-      let mut looping=p.looping;
-      if ui.selectable_label(looping,"↻").on_hover_text("Lặp video").clicked(){looping=!looping;p.set_loop(looping);}
+      if ui.add_sized([24.0,26.0],egui::Button::new(if p.ended||p.paused{"▶"}else{"Ⅱ"})).on_hover_text("Phát / Tạm dừng").clicked(){p.toggle();}
+      if ui.add_sized([24.0,26.0],egui::Button::new("↤")).on_hover_text("Về đầu").clicked(){p.replay();}
       let mut pos=p.position;let duration=p.duration.max(0.0);
-      ui.label(egui::RichText::new(format!("{:02}:{:02} / {:02}:{:02}",pos as u64/60,pos as u64%60,duration as u64/60,duration as u64%60)).size(11.0));
-      ui.spacing_mut().slider_width=ui.available_width().min(150.0).max(24.0);
+      ui.add_sized([78.0,26.0],egui::Label::new(egui::RichText::new(transport_time(pos,duration)).size(11.0).color(muted())));
+      ui.spacing_mut().slider_width=(ui.available_width()-32.0).clamp(28.0,150.0);
       let response=ui.add_enabled(duration>0.0,egui::Slider::new(&mut pos,0.0..=duration.max(1.0)).show_value(false));
       if response.drag_stopped()||(response.changed()&&!response.dragged()){p.seek_to(pos);}
+      let mut looping=p.looping;
+      if ui.selectable_label(looping,"↻").on_hover_text("Lặp video").clicked(){looping=!looping;p.set_loop(looping);}
       return;
      }
-     ui.add_enabled(false,egui::Button::new("▶"));ui.add_enabled(false,egui::Button::new("↤"));ui.label(egui::RichText::new("00:00 / 00:00").size(11.0).color(muted()));
+     ui.add_enabled(false,egui::Button::new("▶").min_size(egui::vec2(24.0,26.0)));
+     ui.add_enabled(false,egui::Button::new("↤").min_size(egui::vec2(24.0,26.0)));
+     ui.add_sized([78.0,26.0],egui::Label::new(egui::RichText::new("00:00 / 00:00").size(11.0).color(muted())));
+     let mut pos=0.0_f64;
+     ui.spacing_mut().slider_width=(ui.available_width()-32.0).clamp(28.0,150.0);
+     ui.add_enabled(false,egui::Slider::new(&mut pos,0.0..=1.0).show_value(false));
+     ui.add_enabled(false,egui::Button::new("↻"));
     });
    });
    });
@@ -933,7 +1003,7 @@ mod program_layout_tests{
 // A lightweight, whole-area click/drop target without a bulky button surface.
 fn drop_target(ui:&mut egui::Ui,height:f32)->egui::Response{
  let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),height),egui::Sense::click());
- let r=rect.shrink(1.0);
+ let r=egui::Rect::from_min_size(rect.min,egui::vec2(rect.width(),rect.height().min(34.0))).shrink(1.0);
  let color=if response.hovered(){rgb(0x79b9ee)}else{rgb(0x555555)};
  if response.hovered(){ui.painter().rect_filled(r,3.0,rgb(0x263540));}
  let stroke=egui::Stroke::new(1.0_f32,color);
@@ -944,8 +1014,29 @@ fn drop_target(ui:&mut egui::Ui,height:f32)->egui::Response{
   let mut pos=0.0;
   while pos<length{ui.painter().line_segment([a+dir*pos,a+dir*(pos+5.0).min(length)],stroke);pos+=9.0;}
  }
- ui.painter().with_clip_rect(rect).text(rect.center(),egui::Align2::CENTER_CENTER,"+ Thêm tệp hoặc kéo thả",egui::FontId::proportional(12.0),muted());
+ ui.painter().with_clip_rect(rect).text(r.center(),egui::Align2::CENTER_CENTER,"+ Thêm tệp hoặc kéo thả",egui::FontId::proportional(12.0),muted());
  response
+}
+fn transport_time(position:f64,duration:f64)->String{
+ let pos=position.max(0.0) as u64;let total=duration.max(0.0) as u64;
+ format!("{:02}:{:02} / {:02}:{:02}",pos/60,pos%60,total/60,total%60)
+}
+fn section_title(ui:&mut egui::Ui,label:&str){
+ ui.label(egui::RichText::new(label).font(egui::FontId::new(12.0,egui::FontFamily::Name("windows-semibold".into()))));
+}
+fn search_field(ui:&mut egui::Ui,query:&mut String){
+ egui::Frame::NONE.fill(rgb(0x1c1c1c)).stroke(egui::Stroke::new(1.0_f32,rgb(0x484848))).corner_radius(egui::CornerRadius::same(4)).inner_margin(egui::Margin::symmetric(6,0)).show(ui,|ui|{
+  ui.horizontal(|ui|{
+   let (r,_)=ui.allocate_exact_size(egui::vec2(15.0,26.0),egui::Sense::hover());
+   let c=r.center()-egui::vec2(1.5,1.5);let stroke=egui::Stroke::new(1.3_f32,muted());
+   ui.painter().circle_stroke(c,4.0,stroke);
+   ui.painter().line_segment([c+egui::vec2(3.0,3.0),c+egui::vec2(6.0,6.0)],stroke);
+   let has_query=!query.is_empty();
+   let edit_width=(ui.available_width()-if has_query{25.0}else{0.0}).max(20.0);
+   ui.add_sized([edit_width,26.0],egui::TextEdit::singleline(query).hint_text("Tìm nguồn").frame(false));
+   if has_query&&ui.small_button("×").on_hover_text("Xóa tìm kiếm").clicked(){query.clear();}
+  });
+ });
 }
 fn short_label(s:&str,limit:usize)->String{
  if s.chars().count()<=limit{s.to_owned()}else{format!("{}…",s.chars().take(limit.saturating_sub(1)).collect::<String>())}
@@ -982,6 +1073,12 @@ fn main() -> eframe::Result<()> {
     break;
    }
   }
+  let mut semibold=fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+  if let Ok(bytes)=std::fs::read(std::path::PathBuf::from(&root).join("Fonts").join("seguisb.ttf")){
+   fonts.font_data.insert("windows-semibold-font".into(),egui::FontData::from_owned(bytes).into());
+   semibold.insert(0,"windows-semibold-font".into());
+  }
+  fonts.families.insert(egui::FontFamily::Name("windows-semibold".into()),semibold);
   cc.egui_ctx.set_fonts(fonts);
   apply_console_theme(&cc.egui_ctx);
   Ok(Box::new(Cast::load()))

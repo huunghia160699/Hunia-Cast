@@ -133,28 +133,34 @@ impl Soundboard {
         let mut action = None;
         let mut changed = false;
         let total=ui.available_width();
-        let mixer_width=(total*0.35).clamp(280.0,430.0).min(total*0.48);
+        let mixer_width=(total*0.35).clamp(270.0,430.0).min(total*0.48);
         let board_width=(total-mixer_width-15.0).max(100.0);
-        ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(egui::vec2(board_width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
-                ui.set_max_width(board_width);
-                video_transport(ui);
-                ui.horizontal(|ui|{
-                    ui.label("Nhạc");
-                    let enabled=audio.is_some();
-                    if ui.add_enabled(enabled,egui::Button::new("▶ / Ⅱ")).on_hover_text("Phát / Tạm dừng nhạc nền").clicked(){if let Some(engine)=audio.as_mut(){engine.toggle_music();}}
-                    if ui.add_enabled(enabled,egui::Button::new("■")).on_hover_text("Dừng nhạc nền").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(false);}}
-                    if ui.add_enabled(enabled,egui::Button::new("Dừng FX")).on_hover_text("Dừng hiệu ứng").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(true);}}
-                    ui.menu_button("…",|ui|{
-                        changed|=ui.checkbox(&mut self.loop_music,"Lặp nhạc nền").on_hover_text("Áp dụng khi bắt đầu phát nhạc").changed();
-                        changed|=ui.checkbox(&mut self.duck,"Giảm nhạc khi phát hiệu ứng").changed();
-                    });
+        let transport=|ui:&mut egui::Ui,this:&mut Self,audio:&mut Option<Audio>,status:&mut String,changed:&mut bool|{
+            video_transport(ui);
+            ui.horizontal(|ui|{
+                ui.add_sized([42.0,26.0],egui::Label::new("Nhạc"));
+                let state=audio.as_ref().and_then(|engine|engine.music_transport());
+                let (playing,mut pos,duration,seekable)=state.unwrap_or((false,0.0,0.0,false));
+                if ui.add_enabled(state.is_some(),egui::Button::new(if playing{"Ⅱ"}else{"▶"}).min_size(egui::vec2(24.0,26.0))).on_hover_text("Phát / Tạm dừng nhạc nền").clicked(){if let Some(engine)=audio.as_mut(){engine.toggle_music();}}
+                if ui.add_enabled(state.is_some(),egui::Button::new("■").min_size(egui::vec2(24.0,26.0))).on_hover_text("Dừng nhạc nền").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(false);}}
+                ui.add_sized([78.0,26.0],egui::Label::new(egui::RichText::new(crate::transport_time(pos as f64,duration as f64)).size(11.0).color(crate::muted())));
+                ui.spacing_mut().slider_width=(ui.available_width()-65.0).clamp(28.0,150.0);
+                let response=ui.add_enabled(seekable,egui::Slider::new(&mut pos,0.0..=duration.max(1.0)).show_value(false));
+                if response.drag_stopped()||(response.changed()&&!response.dragged()){
+                    if let Some(engine)=audio.as_ref(){if let Err(e)=engine.seek_music(pos){*status=format!("Không thể tua nhạc: {e}");}}
+                }
+                if ui.add_enabled(audio.as_ref().is_some_and(|engine|engine.has_effect()),egui::Button::new("FX").min_size(egui::vec2(24.0,26.0))).on_hover_text("Dừng hiệu ứng").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(true);}}
+                ui.menu_button("…",|ui|{
+                    *changed|=ui.checkbox(&mut this.loop_music,"Lặp nhạc nền").on_hover_text("Áp dụng khi bắt đầu phát nhạc").changed();
+                    *changed|=ui.checkbox(&mut this.duck,"Giảm nhạc khi phát hiệu ứng").changed();
                 });
-                ui.separator();
-                ui.strong("Âm thanh nhanh");
+            });
+        };
+        let tags=|ui:&mut egui::Ui,this:&mut Self,action:&mut Option<Action>,changed:&mut bool|{
+                crate::section_title(ui,"Âm thanh nhanh");
                 egui::ScrollArea::vertical().id_salt("soundboard-tags").max_height(64.0).auto_shrink([false,false]).show(ui,|ui|{
                     ui.horizontal_wrapped(|ui|{
-                        for (i, tag) in self.tags.iter_mut().enumerate() {
+                        for (i, tag) in this.tags.iter_mut().enumerate() {
                             let assigned = tag.path.is_some();
                             let missing = tag.path.as_ref().is_some_and(|p| !p.is_file());
                             let label = format!("{} {}{}", if assigned { "▶" } else { "+" }, tag.name, if missing { " (!)" } else { "" });
@@ -164,33 +170,58 @@ impl Soundboard {
                             egui::Frame::NONE.fill(crate::rgb(0x303030)).stroke(egui::Stroke::new(1.0_f32,crate::rgb(0x484848))).corner_radius(egui::CornerRadius::same(4)).show(ui, |ui| {
                                 ui.horizontal(|ui| {
                                     if ui.add(egui::Button::new(crate::short_label(&label,23)).frame(false)).on_hover_text(hint).clicked() {
-                                        action = Some(if assigned && !missing { Action::Play(i) } else { Action::Assign(i) });
+                                        *action = Some(if assigned && !missing { Action::Play(i) } else { Action::Assign(i) });
                                     }
                                     ui.menu_button("…", |ui| {
                                         ui.label("Tên");
-                                        changed |= ui.text_edit_singleline(&mut tag.name).changed();
-                                        changed |= ui.checkbox(&mut tag.background, "Kênh nhạc nền").changed();
-                                        if ui.button("Gán / đổi tệp").clicked() { action = Some(Action::Assign(i)); ui.close_menu(); }
-                                        if ui.button("Bỏ gán tệp").clicked() { action = Some(Action::Clear(i)); ui.close_menu(); }
-                                        if ui.button("Xóa tag").clicked() { action = Some(Action::Delete(i)); ui.close_menu(); }
+                                        *changed |= ui.text_edit_singleline(&mut tag.name).changed();
+                                        *changed |= ui.checkbox(&mut tag.background, "Kênh nhạc nền").changed();
+                                        if ui.button("Gán / đổi tệp").clicked() { *action = Some(Action::Assign(i)); ui.close_menu(); }
+                                        if ui.button("Bỏ gán tệp").clicked() { *action = Some(Action::Clear(i)); ui.close_menu(); }
+                                        if ui.button("Xóa tag").clicked() { *action = Some(Action::Delete(i)); ui.close_menu(); }
                                     });
                                 });
                             });
                         }
-                        if ui.button("+ Thêm").clicked(){action=Some(Action::Add);}
+                        if ui.button("+ Thêm").clicked(){*action=Some(Action::Add);}
                     });
                 });
+
+        };
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(egui::vec2(board_width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
+                ui.set_max_width(board_width);
+                if board_width>=650.0{
+                    ui.horizontal_top(|ui|{
+                        ui.allocate_ui_with_layout(egui::vec2(325.0,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
+                            ui.set_width(325.0);transport(ui,self,audio,status,&mut changed);
+                        });
+                        ui.add_space(4.0);
+                        let tags_width=(ui.available_width()).max(100.0);
+                        ui.allocate_ui_with_layout(egui::vec2(tags_width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
+                            ui.set_width(tags_width);tags(ui,self,&mut action,&mut changed);
+                        });
+                    });
+                }else{
+                    transport(ui,self,audio,status,&mut changed);
+                    ui.separator();
+                    tags(ui,self,&mut action,&mut changed);
+                }
             });
             ui.separator();
             ui.allocate_ui_with_layout(egui::vec2(mixer_width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
                 ui.set_max_width(mixer_width);
-                ui.strong("Mixer");
+                crate::section_title(ui,"Mixer");
                 ui.spacing_mut().slider_width=(mixer_width-152.0).max(24.0);
                 egui::Grid::new("soundboard-mixer").spacing([5.0,3.0]).show(ui, |ui| {
-                    for (i,(name, volume)) in [("Tổng", &mut self.master), ("Video", &mut self.video), ("Nhạc nền", &mut self.music), ("Hiệu ứng", &mut self.effects)].into_iter().enumerate() {
-                        ui.add_sized([59.0,22.0],egui::Label::new(name));
+                    for (i,name,volume) in [(1,"Video", &mut self.video), (2,"Nhạc nền", &mut self.music), (3,"Hiệu ứng", &mut self.effects), (0,"Tổng", &mut self.master)] {
+                        ui.add_sized([59.0,22.0],egui::Label::new(egui::RichText::new(name).color(if self.muted[i]{crate::muted()}else{crate::rgb(0xe7e7e7)})));
                         if ui.selectable_label(self.muted[i],if self.muted[i]{"M"}else{"♪"}).on_hover_text("Bật/tắt tiếng").clicked(){self.muted[i]=!self.muted[i];changed=true;}
-                        changed |= ui.add(egui::Slider::new(volume,0.0..=1.0).show_value(false)).changed();
+                        changed |= ui.scope(|ui|{
+                            ui.spacing_mut().interact_size.y=18.0;
+                            ui.visuals_mut().selection.bg_fill=if self.muted[i]{crate::rgb(0x626262)}else{crate::rgb(0x79b9ee)};
+                            ui.add(egui::Slider::new(volume,0.0..=1.0).show_value(false).trailing_fill(true)).changed()
+                        }).inner;
                         ui.add_sized([34.0,22.0],egui::Label::new(egui::RichText::new(format!("{:.0}%", *volume * 100.0)).size(11.0).color(crate::muted())));
                         ui.end_row();
                     }
