@@ -474,7 +474,6 @@ impl eframe::App for Cast {
    });
    ui.horizontal_wrapped(|ui| {
     if ui.button("Full").clicked(){self.full=!self.full;}
-    egui::ComboBox::from_id_salt("output_orientation").selected_text(["Bình thường","Lật ngang","Lật dọc","Xoay 90°","Xoay 180°","Xoay 270°"][self.orientation as usize]).show_ui(ui,|ui|{for (i,label) in ["Bình thường","Lật ngang","Lật dọc","Xoay 90°","Xoay 180°","Xoay 270°"].iter().enumerate(){ui.selectable_value(&mut self.orientation,i as u8,*label);}});
     if ui.button("Chiếu").clicked() || std::mem::take(&mut self.project_requested) {
      self.project_requested=false;
      self.full=true;
@@ -577,7 +576,7 @@ impl eframe::App for Cast {
    let m=&self.monitors[self.monitor];
    let scale=ctx.pixels_per_point();
    let pos=egui::pos2(m.x as f32/scale,m.y as f32/scale);
-   let full=self.full;let orientation=if m.rotated_180 { match self.orientation {0=>4,1=>2,2=>1,3=>5,4=>0,5=>3,_=>4} }else{self.orientation};
+   let full=self.full;let orientation=if m.rotated_180 {4}else{0};
    let live=self.live.clone(); let black=self.blackout; let test=self.test;let mode=self.fit_mode;let previous=self.previous.clone();let started=self.transition_start;let transition=self.transition;let transition_ms=self.transition_ms;
    let mut closed=false;
    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_position(pos).with_inner_size(if full {[m.w as f32/scale,m.h as f32/scale]}else{[960.0,540.0]}).with_decorations(!full).with_fullscreen(false),|ctx,_|{
