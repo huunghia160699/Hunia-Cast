@@ -577,7 +577,7 @@ impl eframe::App for Cast {
    let m=&self.monitors[self.monitor];
    let scale=ctx.pixels_per_point();
    let pos=egui::pos2(m.x as f32/scale,m.y as f32/scale);
-   let full=self.full;let orientation=self.orientation;
+   let full=self.full;let orientation=if m.rotated_180 { match self.orientation {0=>4,1=>2,2=>1,3=>5,4=>0,5=>3,_=>4} }else{self.orientation};
    let live=self.live.clone(); let black=self.blackout; let test=self.test;let mode=self.fit_mode;let previous=self.previous.clone();let started=self.transition_start;let transition=self.transition;let transition_ms=self.transition_ms;
    let mut closed=false;
    ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("audience"),egui::ViewportBuilder::default().with_title("Hunia Cast - Trình chiếu").with_position(pos).with_inner_size(if full {[m.w as f32/scale,m.h as f32/scale]}else{[960.0,540.0]}).with_decorations(!full).with_fullscreen(false),|ctx,_|{
@@ -658,16 +658,18 @@ fn source_kind(path:&std::path::Path)->&'static str{
  "png"|"jpg"|"jpeg"|"bmp"|"webp"=>"Ảnh","mp4"|"wmv"|"avi"|"mov"|"m4v"=>"Video","ppt"|"pptx"|"pps"|"ppsx"=>"PPT","pdf"=>"PDF","mp3"|"wav"|"flac"=>"Audio",_=>"Tệp"}
 }
 #[derive(Clone)]
-struct Monitor { id:usize,x:i32,y:i32,w:i32,h:i32,primary:bool,label:String }
+struct Monitor { rotated_180:bool,id:usize,x:i32,y:i32,w:i32,h:i32,primary:bool,label:String }
 #[cfg(windows)]
 fn monitors()->Vec<Monitor>{
- use windows_sys::Win32::{Foundation::{RECT,LPARAM,BOOL},Graphics::Gdi::{EnumDisplayMonitors,GetMonitorInfoW,HMONITOR,HDC,MONITORINFO}};
+ use windows_sys::Win32::{Foundation::{RECT,LPARAM,BOOL},Graphics::Gdi::{EnumDisplayMonitors,GetMonitorInfoW,HMONITOR,HDC,MONITORINFOEXW,EnumDisplaySettingsW,DEVMODEW,ENUM_CURRENT_SETTINGS}};
  unsafe extern "system" fn callback(h:HMONITOR,_:HDC,_:*mut RECT,data:LPARAM)->BOOL{
   let list=&mut *(data as *mut Vec<Monitor>);
-  let mut info:MONITORINFO=std::mem::zeroed();info.cbSize=std::mem::size_of::<MONITORINFO>() as u32;
-  if GetMonitorInfoW(h,&mut info)!=0 {
-   let r=info.rcMonitor;let primary=info.dwFlags&1!=0;
-   list.push(Monitor{id:h as usize,x:r.left,y:r.top,w:r.right-r.left,h:r.bottom-r.top,primary,label:format!("Màn hình {} · {}×{}{}",list.len()+1,r.right-r.left,r.bottom-r.top,if primary{" (Chính)"}else{""})});
+  let mut info:MONITORINFOEXW=std::mem::zeroed();info.monitorInfo.cbSize=std::mem::size_of::<MONITORINFOEXW>() as u32;
+  if GetMonitorInfoW(h,&mut info.monitorInfo)!=0 {
+   let r=info.monitorInfo.rcMonitor;let primary=info.monitorInfo.dwFlags&1!=0;
+   let mut dm:DEVMODEW=std::mem::zeroed();dm.dmSize=std::mem::size_of::<DEVMODEW>() as u16;
+   let rotated_180=EnumDisplaySettingsW(info.szDevice.as_ptr(),ENUM_CURRENT_SETTINGS,&mut dm)!=0 && dm.Anonymous1.Anonymous2.dmDisplayOrientation==2;
+   list.push(Monitor{rotated_180,id:h as usize,x:r.left,y:r.top,w:r.right-r.left,h:r.bottom-r.top,primary,label:format!("Màn hình {} · {}×{}{}",list.len()+1,r.right-r.left,r.bottom-r.top,if primary{" (Chính)"}else{""})});
   }
   1
  }
