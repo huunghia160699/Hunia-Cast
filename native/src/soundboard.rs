@@ -129,29 +129,31 @@ impl Soundboard {
         }
     }
 
-    pub fn show(&mut self, ui: &mut egui::Ui, audio: &mut Option<Audio>, status: &mut String) {
+    pub fn show(&mut self, ui: &mut egui::Ui, audio: &mut Option<Audio>, status: &mut String, video_transport: impl FnOnce(&mut egui::Ui)) {
         let mut action = None;
         let mut changed = false;
-        let mixer_width = (ui.available_width()*0.35).clamp(280.0,430.0);
-        let board_width = (ui.available_width() - mixer_width - 24.0).max(100.0);
+        let total=ui.available_width();
+        let mixer_width=(total*0.35).clamp(280.0,430.0).min(total*0.48);
+        let board_width=(total-mixer_width-15.0).max(100.0);
         ui.horizontal_top(|ui| {
-            ui.allocate_ui_with_layout(egui::vec2(board_width, 0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(board_width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
                 ui.set_max_width(board_width);
-                ui.horizontal(|ui| {
-                    ui.strong("Âm thanh nhanh");
-                    if ui.button("+ Thêm").clicked() { action = Some(Action::Add); }
-                    if let Some(engine) = audio.as_mut() {
-                        if ui.button("Phát / Tạm dừng nhạc").clicked() { engine.toggle_music(); }
-                        if ui.button("Dừng nhạc").clicked() { engine.stop(false); }
-                        if ui.button("Dừng hiệu ứng").clicked() { engine.stop(true); }
-                    }
-                });
+                video_transport(ui);
                 ui.horizontal(|ui|{
-                    changed |= ui.checkbox(&mut self.loop_music,"Lặp nhạc nền").on_hover_text("Áp dụng khi bắt đầu phát nhạc").changed();
-                    changed |= ui.checkbox(&mut self.duck,"Giảm nhạc khi phát hiệu ứng").changed();
+                    ui.label("Nhạc");
+                    let enabled=audio.is_some();
+                    if ui.add_enabled(enabled,egui::Button::new("▶ / Ⅱ")).on_hover_text("Phát / Tạm dừng nhạc nền").clicked(){if let Some(engine)=audio.as_mut(){engine.toggle_music();}}
+                    if ui.add_enabled(enabled,egui::Button::new("■")).on_hover_text("Dừng nhạc nền").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(false);}}
+                    if ui.add_enabled(enabled,egui::Button::new("Dừng FX")).on_hover_text("Dừng hiệu ứng").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(true);}}
+                    ui.menu_button("…",|ui|{
+                        changed|=ui.checkbox(&mut self.loop_music,"Lặp nhạc nền").on_hover_text("Áp dụng khi bắt đầu phát nhạc").changed();
+                        changed|=ui.checkbox(&mut self.duck,"Giảm nhạc khi phát hiệu ứng").changed();
+                    });
                 });
-                egui::ScrollArea::vertical().id_salt("soundboard-tags").max_height(92.0).show(ui, |ui| {
-                    ui.horizontal_wrapped(|ui| {
+                ui.separator();
+                ui.strong("Âm thanh nhanh");
+                egui::ScrollArea::vertical().id_salt("soundboard-tags").max_height(64.0).auto_shrink([false,false]).show(ui,|ui|{
+                    ui.horizontal_wrapped(|ui|{
                         for (i, tag) in self.tags.iter_mut().enumerate() {
                             let assigned = tag.path.is_some();
                             let missing = tag.path.as_ref().is_some_and(|p| !p.is_file());
@@ -159,9 +161,9 @@ impl Soundboard {
                             let hint = format!("{} · {}{}", if tag.background { "Nhạc nền" } else { "Hiệu ứng" },
                                 tag.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy()).unwrap_or_else(|| "Chưa gán tệp".into()),
                                 if i < 9 { format!(" · Ctrl+{}", i+1) } else { String::new() });
-                            ui.group(|ui| {
+                            egui::Frame::NONE.fill(crate::rgb(0x303030)).stroke(egui::Stroke::new(1.0,crate::rgb(0x484848))).corner_radius(egui::CornerRadius::same(4)).show(ui, |ui| {
                                 ui.horizontal(|ui| {
-                                    if ui.button(label).on_hover_text(hint).clicked() {
+                                    if ui.add(egui::Button::new(crate::short_label(&label,23)).frame(false)).on_hover_text(hint).clicked() {
                                         action = Some(if assigned && !missing { Action::Play(i) } else { Action::Assign(i) });
                                     }
                                     ui.menu_button("…", |ui| {
@@ -175,19 +177,21 @@ impl Soundboard {
                                 });
                             });
                         }
+                        if ui.button("+ Thêm").clicked(){action=Some(Action::Add);}
                     });
                 });
             });
             ui.separator();
-            ui.allocate_ui_with_layout(egui::vec2(mixer_width,0.0), egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(mixer_width,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
+                ui.set_max_width(mixer_width);
                 ui.strong("Mixer");
-                ui.spacing_mut().slider_width = (mixer_width-145.0).max(80.0);
-                egui::Grid::new("soundboard-mixer").spacing([5.0,4.0]).show(ui, |ui| {
+                ui.spacing_mut().slider_width=(mixer_width-152.0).max(24.0);
+                egui::Grid::new("soundboard-mixer").spacing([5.0,3.0]).show(ui, |ui| {
                     for (i,(name, volume)) in [("Tổng", &mut self.master), ("Video", &mut self.video), ("Nhạc nền", &mut self.music), ("Hiệu ứng", &mut self.effects)].into_iter().enumerate() {
-                        ui.label(name);
+                        ui.add_sized([59.0,22.0],egui::Label::new(name));
                         if ui.selectable_label(self.muted[i],if self.muted[i]{"M"}else{"♪"}).on_hover_text("Bật/tắt tiếng").clicked(){self.muted[i]=!self.muted[i];changed=true;}
                         changed |= ui.add(egui::Slider::new(volume,0.0..=1.0).show_value(false)).changed();
-                        ui.label(format!("{:.0}%", *volume * 100.0));
+                        ui.add_sized([34.0,22.0],egui::Label::new(egui::RichText::new(format!("{:.0}%", *volume * 100.0)).size(11.0).color(crate::muted())));
                         ui.end_row();
                     }
                 });
@@ -249,3 +253,4 @@ mod tests {
         assert_eq!(decoded.music, 0.35);
     }
 }
+
