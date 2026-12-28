@@ -24,7 +24,7 @@ enum FitMode{#[default] Fit,Fill,Stretch}
 #[derive(Clone,Copy,Default,PartialEq,Eq,Serialize,Deserialize)]
 enum Transition{#[default] Cut,Fade,Dissolve}
 #[derive(Default)]
-struct Cast { program_width:f32, control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { program_width:f32, program_chrome_width:f32, program_chrome_height:f32, control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, query: String, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
 struct Preferences{orientation:u8,audio_device:Option<String>,capture_fps:u32,transition_ms:u32,widescreen:bool,fit:FitMode,transition:Transition,full:bool,display:Option<(i32,i32,i32,i32)>}
@@ -358,7 +358,13 @@ impl eframe::App for Cast {
    self.window_tick=Some(std::time::Instant::now());
    self.windows=capture::windows();
   }
-  egui::SidePanel::left("sources").exact_width((ctx.available_rect().width()*0.18).clamp(184.0,244.0)).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
+  // Measure the root before docking the source panel. Transfer any horizontal
+  // slack around the fitted program image into the event scenario panel.
+  let workspace=ctx.available_rect();
+  let chrome_width=if self.program_chrome_width>0.0{self.program_chrome_width}else{16.0};
+  let chrome_height=if self.program_chrome_height>0.0{self.program_chrome_height}else{250.0};
+  let sources_width=adaptive_sidebar_width(workspace.size(),self.display_ratio(),chrome_width,chrome_height);
+  egui::SidePanel::left("sources").exact_width(sources_width).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
    ui.horizontal(|ui|{
     ui.strong("Kịch bản sự kiện");
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
@@ -395,7 +401,9 @@ impl eframe::App for Cast {
    });
    ui.label(egui::RichText::new("Xem trước").size(11.0).color(muted()));
    let selected_ratio=self.display_ratio();
-   let w = ui.available_width().min((ui.available_height()*0.38).max(40.0)*selected_ratio);
+   // A wider scenario column is for cue names and the list, not a giant preview.
+   let preview_height=(ui.available_height()*0.30).clamp(40.0,245.0);
+   let w = ui.available_width().min(preview_height*selected_ratio);
    let (area,response) = ui.allocate_exact_size(egui::vec2(w,w/selected_ratio),if self.interactive_preview{egui::Sense::click()}else{egui::Sense::hover()});
    ui.painter().rect_filled(area,2.0,egui::Color32::BLACK);
    let mut selected_preview=self.preview.as_ref();
@@ -661,6 +669,16 @@ impl eframe::App for Cast {
   });
   egui::CentralPanel::default().frame(console_frame(0x202020)).show(ctx,|ui|{
    let area=ui.available_rect_before_wrap();
+   // Store the *available* stage height, not the fitted image height. This
+   // prevents a feedback loop that would collapse the stage on narrow windows.
+   let measured_chrome_width=(workspace.width()-sources_width-area.width()).max(1.0);
+   let measured_chrome_height=(workspace.height()-area.height()).max(1.0);
+   if (self.program_chrome_width-measured_chrome_width).abs()>0.5 ||
+      (self.program_chrome_height-measured_chrome_height).abs()>0.5{
+    self.program_chrome_width=measured_chrome_width;
+    self.program_chrome_height=measured_chrome_height;
+    ctx.request_repaint();
+   }
    let rect=program_rect(area,self.display_ratio());
    if (self.program_width-rect.width()).abs()>0.5{
     self.program_width=rect.width();ctx.request_repaint();
@@ -816,6 +834,17 @@ fn paint_transition(ui:&egui::Ui,rect:egui::Rect,previous:Option<&egui::TextureH
 fn rgb(n:u32)->egui::Color32{egui::Color32::from_rgb((n>>16) as u8,(n>>8) as u8,n as u8)}
 fn muted()->egui::Color32{rgb(0xa4a4a4)}
 fn console_frame(color:u32)->egui::Frame{egui::Frame::NONE.fill(rgb(color)).inner_margin(egui::Margin::same(7))}
+// Match the projector-column width to the usable stage height and actual
+// display ratio. Keep a minimum cue panel and enough width for controls.
+fn adaptive_sidebar_width(workspace:egui::Vec2,ratio:f32,chrome_width:f32,chrome_height:f32)->f32{
+ let w=workspace.x.max(1.0);
+ let ratio=if ratio.is_finite()&&ratio>0.0{ratio}else{16.0/9.0};
+ let min_sources=(w*0.18).clamp(184.0,244.0).min(w*0.45);
+ let min_controls=440.0+chrome_width;
+ let max_sources=(w-min_controls).max(min_sources);
+ let desired_stage_width=(workspace.y-chrome_height).max(1.0)*ratio;
+ (w-chrome_width-desired_stage_width).clamp(min_sources,max_sources)
+}
 // Center the actual output, whether the control window is width- or height-limited.
 fn program_rect(area:egui::Rect,ratio:f32)->egui::Rect{
  let ratio=if ratio.is_finite()&&ratio>0.0{ratio}else{16.0/9.0};
@@ -840,6 +869,24 @@ fn projection_band(ui:&mut egui::Ui,measured_width:f32,contents:impl FnOnce(&mut
 #[cfg(test)]
 mod program_layout_tests{
  use super::*;
+ #[test]
+ fn wide_workspace_transfers_slack_into_scenario(){
+  let workspace=egui::vec2(1900.0,940.0);
+  let chrome_width=16.0;
+  let chrome_height=300.0;
+  for ratio in [16.0/9.0,4.0/3.0]{
+   let left=adaptive_sidebar_width(workspace,ratio,chrome_width,chrome_height);
+   let right=workspace.x-left-chrome_width;
+   assert!(left>244.0);
+   assert!((right-(workspace.y-chrome_height)*ratio).abs()<0.01);
+  }
+ }
+ #[test]
+ fn narrow_workspace_keeps_source_and_controls_usable(){
+  let left=adaptive_sidebar_width(egui::vec2(800.0,510.0),16.0/9.0,16.0,250.0);
+  assert!(left>=184.0);
+  assert!(800.0-left-16.0>=440.0);
+ }
  #[test]
  fn output_uses_only_aspect_fitted_area(){
   let viewport=egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(1593.0,640.0));
