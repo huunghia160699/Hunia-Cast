@@ -29,7 +29,7 @@ enum ImageLoadEvent{
  Error(String),
 }
 #[derive(Default)]
-struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] window_icons:std::collections::HashMap<usize,Option<egui::TextureHandle>>, #[cfg(windows)] window_icon_job:Option<std::sync::mpsc::Receiver<(usize,Option<Vec<u8>>)>>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, cue_thumbs:Vec<(PathBuf,Option<egui::TextureHandle>)>, cue_thumb_job:Option<std::sync::mpsc::Receiver<(PathBuf,Option<egui::ColorImage>)>>, image_job:Option<(PathBuf,std::sync::mpsc::Receiver<ImageLoadEvent>)>, image_full_data:Option<(PathBuf,egui::ColorImage)>, image_full_texture:Option<(PathBuf,egui::TextureHandle)>, image_error:Option<PathBuf>, pending_image_projection:Option<PathBuf>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook,  interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] window_icons:std::collections::HashMap<usize,Option<egui::TextureHandle>>, #[cfg(windows)] window_icon_job:Option<std::sync::mpsc::Receiver<(usize,Option<Vec<u8>>)>>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, cue_thumbs:Vec<(PathBuf,Option<egui::TextureHandle>)>, cue_thumb_job:Option<std::sync::mpsc::Receiver<(PathBuf,Option<egui::ColorImage>)>>, image_job:Option<(PathBuf,std::sync::mpsc::Receiver<ImageLoadEvent>)>, image_full_data:Option<(PathBuf,egui::ColorImage)>, image_full_texture:Option<(PathBuf,egui::TextureHandle)>, image_error:Option<PathBuf>, pending_image_projection:Option<PathBuf>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
 struct Preferences{orientation:u8,audio_device:Option<String>,capture_fps:u32,transition_ms:u32,widescreen:bool,fit:FitMode,transition:Transition,#[serde(default)] transition_revision:u8,full:bool,display:Option<(i32,i32,i32,i32)>}
@@ -141,7 +141,7 @@ impl Cast {
      #[cfg(windows)] if self.selected_window.is_none(){
       if let Some(path)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.clone()).filter(|p|is_shortcut(p)){self.launch_shortcut(&path);return;}
       if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
-       if self.monitors.get(self.monitor).is_some_and(|m|!m.primary){self.launch_website(&url);}else{self.status="Hãy chọn màn hình phụ".into();}return;
+       let _=url;self.status="Nguồn website đã ngừng hỗ trợ. Hãy chọn trình duyệt trong Ứng dụng đang mở.".into();return;
       }
      }
      if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
@@ -287,15 +287,6 @@ impl Cast {
   self.save();
  }
  #[cfg(windows)]
- fn launch_website(&mut self,url:&str){
-  let before=capture::windows().into_iter().map(|w|w.handle).collect();
-  match open_website(url){
-   Ok(true)=>{self.browser_pending=Some((std::time::Instant::now(),before));self.status="Đang mở cửa sổ website riêng…".into();}
-   Ok(false)=>{self.browser_pending=None;self.status="Đã mở trình duyệt mặc định. Chọn cửa sổ thủ công.".into();}
-   Err(e)=>self.status=e,
-  }
- }
- #[cfg(windows)]
  fn launch_shortcut(&mut self,path:&std::path::Path){
   use std::os::windows::ffi::OsStrExt;
   if !is_shortcut(path)||!path.is_file(){self.status="Lỗi: shortcut không tồn tại hoặc không hợp lệ".into();return;}
@@ -306,15 +297,6 @@ impl Cast {
   if result<=32{self.status=format!("Lỗi mở shortcut: {result}");return;}
   self.browser_pending=Some((std::time::Instant::now(),before));
   self.status="Đã mở shortcut. Chọn cửa sổ ứng dụng cần trình chiếu.".into();
- }
- fn add_website(&mut self){
-  let url=self.website_url.trim().to_owned();
-  if !valid_website(&url){self.status="Chỉ hỗ trợ địa chỉ HTTP hoặc HTTPS hợp lệ.".into();return;}
-  let cue=Cue{path:PathBuf::from(&url),name:url.clone()};
-  if !self.library.entries.iter().any(|c|c.path==cue.path){self.library.entries.push(cue.clone());}
-  self.files.push(cue);self.selected=Some(self.files.len()-1);
-  #[cfg(windows)]{self.selected_window=None;}
-  self.website_url.clear();self.save();
  }
  // Small list thumbnails are independent of the full-resolution projection texture.
  fn poll_cue_thumbs(&mut self,ctx:&egui::Context){
@@ -492,19 +474,10 @@ impl eframe::App for Cast {
   self.ensure_image_load(ctx);
   #[cfg(windows)] if let Some((started,before))=&self.browser_pending{
    ctx.request_repaint_after(std::time::Duration::from_millis(250));
-   if started.elapsed()>std::time::Duration::from_secs(12){self.browser_pending=None;self.status="Hãy chọn cửa sổ website thủ công.".into();}
+   if started.elapsed()>std::time::Duration::from_secs(12){self.browser_pending=None;self.status="Hãy chọn cửa sổ ứng dụng thủ công.".into();}
    else if started.elapsed()>std::time::Duration::from_secs(2){
     let windows=capture::windows();
-    let candidates=windows.iter().filter(|w|!before.contains(&w.handle)).map(|w|w.handle).collect::<Vec<_>>();
-    let website=self.selected.and_then(|i|self.files.get(i)).is_some_and(|c|valid_website(&c.path.to_string_lossy()));
-    if candidates.len()==1&&website{
-     let handle=candidates[0];
-     if let Some(m)=self.monitors.get(self.monitor).filter(|m|!m.primary){
-      use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos,SWP_NOACTIVATE,SWP_NOZORDER};
-      unsafe{SetWindowPos(handle as _,std::ptr::null_mut(),m.x,m.y,m.w,m.h,SWP_NOACTIVATE|SWP_NOZORDER);}
-      self.windows=windows;self.browser_pending=None;self.selected_window=Some(handle);self.selected=None;self.project_requested=true;self.status="Đang kết nối website".into();ctx.request_repaint();
-     }
-    }else if !candidates.is_empty(){self.windows=windows;self.browser_pending=None;self.status="Chọn đúng cửa sổ nguồn để chiếu.".into();}
+    if windows.iter().any(|w|!before.contains(&w.handle)){self.windows=windows;self.browser_pending=None;self.status="Chọn cửa sổ ứng dụng cần chiếu.".into();}
    }
   }
   #[cfg(windows)] if let Some(job)=&self.preview_pdf{
@@ -744,12 +717,6 @@ impl eframe::App for Cast {
       if ui.button(if self.library_open{"Ẩn thư viện"}else{"Thư viện tệp"}).clicked(){self.library_open=!self.library_open;ui.close_menu();}
       #[cfg(windows)] ui.checkbox(&mut self.interactive_preview,"Tương tác xem trước (thử nghiệm)");
      });
-     ui.menu_button("+ Website",|ui|{
-      ui.label("Địa chỉ website");
-      let response=ui.add(egui::TextEdit::singleline(&mut self.website_url).hint_text("https://...").desired_width(240.0));
-      let enter=response.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter));
-      if ui.button("Thêm URL").clicked()||enter{if valid_website(self.website_url.trim()){self.add_website();ui.close_menu();}else{self.status="Địa chỉ website không hợp lệ".into();}}
-     });
      if ui.button("+ Tệp").on_hover_text("Thêm tệp trình chiếu").clicked(){if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
     });
    });
@@ -917,19 +884,10 @@ impl eframe::App for Cast {
    let area=ui.available_rect_before_wrap();
    let rect=program_rect(area,display_ratio);
    // Only allocate and paint the actual projector rectangle; no side gutters.
-   let program_response=ui.allocate_rect(rect,egui::Sense::click());
+   ui.allocate_rect(rect,egui::Sense::hover());
    let program=self.live.as_ref();
    #[cfg(windows)] let program=if self.ppt.is_some(){self.ppt_live_texture.as_ref()}else{program};
    paint_output(ui,rect,program,self.blackout,self.test,self.fit_mode,self.orientation);paint_transition(ui,rect,self.previous.as_ref(),self.transition_start,self.transition,self.fit_mode,self.blackout||self.test,self.transition_ms,self.orientation);
-   #[cfg(windows)] if let (Some(handle),Some(texture))=(self.program_handle,program){
-    if self.capture.is_some()&&!self.blackout&&!self.test&&(program_response.clicked()||program_response.double_clicked()){
-     let size=texture.size_vec2();let sx=rect.width()/size.x;let sy=rect.height()/size.y;
-     let target=match self.fit_mode{FitMode::Fit=>egui::Rect::from_center_size(rect.center(),size*sx.min(sy)),FitMode::Fill=>egui::Rect::from_center_size(rect.center(),size*sx.max(sy)),FitMode::Stretch=>rect};
-     if let Some(pos)=program_response.interact_pointer_pos().filter(|p|target.contains(*p)){
-      if let Err(e)=capture::preview_click(handle,(pos.x-target.left())/target.width(),(pos.y-target.top())/target.height(),program_response.double_clicked()){self.status=e;}
-     }
-    }
-   }
    ui.painter().rect_stroke(rect,0.0,egui::Stroke::new(1.0_f32,rgb(0x3b3b3b)),egui::StrokeKind::Inside);
    if program.is_none()&&!self.blackout&&!self.test{
     ui.painter().text(rect.center(),egui::Align2::CENTER_CENTER,if self.awaiting_frame{"Đang tải nguồn…"}else{"Chưa trình chiếu"},egui::FontId::proportional(13.0),muted());
@@ -985,29 +943,6 @@ fn log_error(message:&str){
 fn valid_website(url:&str)->bool{
  let rest=url.strip_prefix("https://").or_else(||url.strip_prefix("http://"));
  rest.is_some_and(|s|!s.is_empty()&&!s.starts_with('/')&&!s.chars().any(|c|c.is_whitespace()||c.is_control()))
-}
-fn open_website(url:&str)->Result<bool,String>{
- if !valid_website(url){return Err("URL không hợp lệ".into());}
- #[cfg(windows)]{
-  use std::os::windows::ffi::OsStrExt;
-  let roots=["ProgramFiles(x86)","ProgramFiles","LOCALAPPDATA"];
-  for relative in ["Microsoft/Edge/Application/msedge.exe","Google/Chrome/Application/chrome.exe"]{
-   for root in roots{
-    if let Some(base)=std::env::var_os(root){
-     let exe=PathBuf::from(base).join(relative);
-     if exe.is_file(){
-      let profile=Cast::state_path().with_file_name("browser-profile");
-      if std::process::Command::new(exe).arg(format!("--user-data-dir={}",profile.display())).arg("--no-first-run").arg(format!("--app={url}")).spawn().is_ok(){return Ok(true);}
-     }
-    }
-   }
-  }
-  let wide:Vec<u16>=std::ffi::OsStr::new(url).encode_wide().chain(Some(0)).collect();
-  // Use the Windows URL handler without passing through a command shell.
-  let result=unsafe{ShellExecuteW(std::ptr::null_mut(),std::ptr::null(),wide.as_ptr(),std::ptr::null(),std::ptr::null(),1)};
-  if result<=32{return Err(format!("Không mở được website: {result}"));}Ok(false)
- }
- #[cfg(not(windows))]{Err("Chỉ hỗ trợ Windows".into())}
 }
 #[cfg(windows)]
 #[link(name="shell32")]
