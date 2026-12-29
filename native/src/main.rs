@@ -181,11 +181,12 @@ impl Cast {
     }).response.on_hover_text("Tỷ lệ nội dung");
  }
  fn device_controls(&mut self,ui:&mut egui::Ui){
-  let picker_width=ui.available_width().min(172.0).max(90.0);
-  let label=self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.as_str()).unwrap_or("Chưa kết nối máy chiếu");
+  let picker_width=(ui.available_width()-76.0).clamp(90.0,172.0);
+  let full_label=self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.clone()).unwrap_or_else(||"Chưa kết nối máy chiếu".into());
+  let label=if picker_width<155.0{self.monitors.get(self.monitor).filter(|m|!m.primary).map(|_|format!("Màn hình {}",self.monitor+1)).unwrap_or_else(||"Chưa kết nối".into())}else{full_label.clone()};
   egui::ComboBox::from_id_salt("monitor").width(picker_width).selected_text(label).show_ui(ui,|ui|{
    for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
-  }).response.on_hover_text("Màn hình đầu ra");
+  }).response.on_hover_text(full_label);
  }
  fn display_ratio(&self)->f32{
   self.monitors.get(self.monitor).filter(|m|!m.primary&&m.w>0&&m.h>0).map(|m|m.w as f32/m.h as f32).unwrap_or(if self.widescreen{16.0/9.0}else{4.0/3.0})
@@ -529,7 +530,7 @@ impl eframe::App for Cast {
    let available=ui.available_width();
    let preview_height=(ui.available_height()*0.26).clamp(40.0,220.0);
    // Keep the original order and right alignment; only normalize control dimensions.
-   if available>=420.0{
+   if available>=390.0{
     ui.horizontal(|ui|{
      ui.spacing_mut().interact_size.y=28.0;
      ui.spacing_mut().item_spacing.x=5.0;
@@ -930,17 +931,8 @@ fn projection_icon(ui:&mut egui::Ui,enabled:bool,kind:u8,selected:bool)->egui::R
  response
 }
 fn console_frame(color:u32)->egui::Frame{egui::Frame::NONE.fill(rgb(color)).inner_margin(egui::Margin::same(7))}
-// Match the projector-column width to the usable stage height and actual
-// display ratio. Keep a minimum cue panel and enough width for controls.
-fn adaptive_sidebar_width(workspace:egui::Vec2,ratio:f32,chrome_width:f32,chrome_height:f32)->f32{
- let w=workspace.x.max(1.0);
- let ratio=if ratio.is_finite()&&ratio>0.0{ratio}else{16.0/9.0};
- let min_sources=(w*0.24).clamp(300.0,360.0).min(w*0.45);
- let min_controls=440.0+chrome_width;
- let max_sources=(w-min_controls).max(min_sources);
- let desired_stage_width=(workspace.y-chrome_height).max(1.0)*ratio;
- (w-chrome_width-desired_stage_width).clamp(min_sources,max_sources)
-}
+// Fixed source-column share, independent of media and projector aspect ratio.
+fn sidebar_width(workspace:egui::Vec2)->f32{workspace.x.max(1.0)*0.27}
 // Center the actual output, whether the control window is width- or height-limited.
 fn program_rect(area:egui::Rect,ratio:f32)->egui::Rect{
  let ratio=if ratio.is_finite()&&ratio>0.0{ratio}else{16.0/9.0};
@@ -956,14 +948,12 @@ fn console_layout(workspace:egui::Vec2,ratio:f32)->ConsoleLayout{
  const CHROME_WIDTH:f32=16.0; // central frame + panel separator
  const CENTRAL_MARGIN:f32=14.0;
  const INFO_HEIGHT:f32=32.0;
- let min_sources=(workspace.x*0.24).clamp(300.0,360.0).min(workspace.x*0.45);
+ let sources_width=sidebar_width(workspace);
  let ratio=if ratio.is_finite()&&ratio>0.0{ratio}else{16.0/9.0};
  let wide_height=156.0+36.0+INFO_HEIGHT+CENTRAL_MARGIN;
- let max_stage_width=(workspace.x-min_sources-CHROME_WIDTH).max(1.0);
+ let max_stage_width=(workspace.x-sources_width-CHROME_WIDTH).max(1.0);
  let wide=max_stage_width.min((workspace.y-wide_height).max(1.0)*ratio)>=740.0;
- let (mixer_height,stage_clearance)=if wide{(156.0,36.0)}else{(185.0,64.0)};
- // Preserve the former stage width; moving controls must not shrink the scenario column.
- let sources_width=adaptive_sidebar_width(workspace,ratio,CHROME_WIDTH,mixer_height+stage_clearance+INFO_HEIGHT+CENTRAL_MARGIN);
+ let mixer_height=if wide{156.0}else{185.0};
  ConsoleLayout{sources_width,mixer_height,info_height:INFO_HEIGHT}
 }
 #[cfg(test)]
@@ -975,27 +965,19 @@ mod program_layout_tests{
   let layout=console_layout(viewport,16.0/9.0);
   assert!(layout.sources_width>=300.0);
   for _ in 0..120{assert_eq!(console_layout(viewport,16.0/9.0),layout);}
-  assert_ne!(console_layout(viewport,4.0/3.0),layout);
+  assert_eq!(console_layout(viewport,4.0/3.0).sources_width,layout.sources_width);
   assert_ne!(console_layout(egui::vec2(1280.0,720.0),16.0/9.0),layout);
  }
 
  #[test]
- fn wide_workspace_transfers_slack_into_scenario(){
-  let workspace=egui::vec2(1900.0,940.0);
-  let chrome_width=16.0;
-  let chrome_height=300.0;
-  for ratio in [16.0/9.0,4.0/3.0]{
-   let left=adaptive_sidebar_width(workspace,ratio,chrome_width,chrome_height);
-   let right=workspace.x-left-chrome_width;
-   assert!(left>244.0);
-   assert!((right-(workspace.y-chrome_height)*ratio).abs()<0.01);
+ fn sidebar_is_always_27_percent(){
+  for workspace in [egui::vec2(1920.0,1080.0),egui::vec2(1536.0,864.0),egui::vec2(800.0,510.0)]{
+   for ratio in [16.0/9.0,4.0/3.0]{
+    let layout=console_layout(workspace,ratio);
+    assert!((layout.sources_width/workspace.x-0.27).abs()<0.0001);
+    assert!(workspace.x-layout.sources_width-16.0>=440.0);
+   }
   }
- }
- #[test]
- fn narrow_workspace_keeps_source_and_controls_usable(){
-  let left=adaptive_sidebar_width(egui::vec2(800.0,510.0),16.0/9.0,16.0,250.0);
-  assert!(left>=300.0);
-  assert!(800.0-left-16.0>=440.0);
  }
  #[test]
  fn output_uses_only_aspect_fitted_area(){
