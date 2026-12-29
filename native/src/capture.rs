@@ -45,12 +45,12 @@ pub fn window_icon(handle:usize)->Option<Vec<u8>>{
  use windows_sys::Win32::UI::WindowsAndMessaging::GetClassLongPtrW;
  #[cfg(target_pointer_width="32")]
  use windows_sys::Win32::UI::WindowsAndMessaging::GetClassLongW;
- const SIZE:usize=32;
+ const SIZE:usize=64;
  const BYTES:usize=SIZE*SIZE*4;
  let hwnd=handle as HWND;
  unsafe{
   let mut icon:usize=0;
-  for kind in [2usize,0,1]{
+  for kind in [1usize,2,0]{
    let mut result=0usize;
    if SendMessageTimeoutW(hwnd,WM_GETICON,kind,0,SMTO_ABORTIFHUNG,35,&mut result)!=0&&result!=0{
     icon=result;break;
@@ -58,9 +58,9 @@ pub fn window_icon(handle:usize)->Option<Vec<u8>>{
   }
   if icon==0{
    #[cfg(target_pointer_width="64")]
-   {icon=GetClassLongPtrW(hwnd,GCLP_HICONSM);if icon==0{icon=GetClassLongPtrW(hwnd,GCLP_HICON);}}
+   {icon=GetClassLongPtrW(hwnd,GCLP_HICON);if icon==0{icon=GetClassLongPtrW(hwnd,GCLP_HICONSM);}}
    #[cfg(target_pointer_width="32")]
-   {icon=GetClassLongW(hwnd,GCLP_HICONSM) as usize;if icon==0{icon=GetClassLongW(hwnd,GCLP_HICON) as usize;}}
+   {icon=GetClassLongW(hwnd,GCLP_HICON) as usize;if icon==0{icon=GetClassLongW(hwnd,GCLP_HICONSM) as usize;}}
   }
   if icon==0{return None;}
   let dc=CreateCompatibleDC(std::ptr::null_mut());
