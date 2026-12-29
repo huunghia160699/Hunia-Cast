@@ -23,8 +23,13 @@ struct ScenarioBook {active:usize, entries:Vec<Scenario>}
 enum FitMode{#[default] Fit,Fill,Stretch}
 #[derive(Clone,Copy,Default,PartialEq,Eq,Serialize,Deserialize)]
 enum Transition{#[default] Cut,Fade,Dissolve}
+enum ImageLoadEvent{
+ Preview(egui::ColorImage,egui::ColorImage),
+ Full(egui::ColorImage),
+ Error(String),
+}
 #[derive(Default)]
-struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] window_icons:std::collections::HashMap<usize,Option<egui::TextureHandle>>, #[cfg(windows)] window_icon_job:Option<std::sync::mpsc::Receiver<(usize,Option<Vec<u8>>)>>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, cue_thumbs:Vec<(PathBuf,Option<egui::TextureHandle>)>, cue_thumb_job:Option<std::sync::mpsc::Receiver<(PathBuf,Option<egui::ColorImage>)>>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] window_icons:std::collections::HashMap<usize,Option<egui::TextureHandle>>, #[cfg(windows)] window_icon_job:Option<std::sync::mpsc::Receiver<(usize,Option<Vec<u8>>)>>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, cue_thumbs:Vec<(PathBuf,Option<egui::TextureHandle>)>, cue_thumb_job:Option<std::sync::mpsc::Receiver<(PathBuf,Option<egui::ColorImage>)>>, image_job:Option<(PathBuf,std::sync::mpsc::Receiver<ImageLoadEvent>)>, image_full_data:Option<(PathBuf,egui::ColorImage)>, image_full_texture:Option<(PathBuf,egui::TextureHandle)>, image_error:Option<PathBuf>, pending_image_projection:Option<PathBuf>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
 struct Preferences{orientation:u8,audio_device:Option<String>,capture_fps:u32,transition_ms:u32,widescreen:bool,fit:FitMode,transition:Transition,full:bool,display:Option<(i32,i32,i32,i32)>}
@@ -107,7 +112,7 @@ impl Cast {
     }
    }
    if selected_preview.is_none(){
-    ui.painter().with_clip_rect(area).text(area.center(),egui::Align2::CENTER_CENTER,"Chưa có hình xem trước",egui::FontId::proportional(11.0),muted());
+    ui.painter().with_clip_rect(area).text(area.center(),egui::Align2::CENTER_CENTER,if self.preview_path.as_ref().is_some_and(|p|source_kind(p)=="Ảnh"){if self.image_error.is_some(){"Không đọc được ảnh"}else{"Đang tải ảnh…"}}else{"Chưa có hình xem trước"},egui::FontId::proportional(11.0),muted());
    }
 
  }
@@ -116,11 +121,12 @@ impl Cast {
  fn projection_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
     let has_source=self.selected.and_then(|i|self.files.get(i)).is_some();
     #[cfg(windows)] let has_source=has_source||self.selected_window.is_some();
-    let active=self.output_open;
-    #[cfg(windows)] let active=active||self.ppt.is_some();
+    let output_active=self.output_open;
+    #[cfg(windows)] let output_active=output_active||self.ppt.is_some();
+    let active=output_active||self.pending_image_projection.is_some();
     // Draw all icons before executing actions so a capture/URL early return cannot hide a button.
     let toggle_clicked=projection_icon(ui,active||!self.files.is_empty(),if active{2}else{0},false).on_hover_text(if active{"Dừng trình chiếu (F7)"}else{"Chiếu tệp đầu tiên trong danh sách"}).clicked();
-    let black_clicked=projection_icon(ui,active,1,self.blackout).on_hover_text(if self.blackout{"Bỏ màn hình đen (F6)"}else{"Màn hình đen (F6)"}).clicked();
+    let black_clicked=projection_icon(ui,output_active,1,self.blackout).on_hover_text(if self.blackout{"Bỏ màn hình đen (F6)"}else{"Màn hình đen (F6)"}).clicked();
     let stop_clicked=toggle_clicked&&active;
     let start_first=toggle_clicked&&!active&&!self.files.is_empty();
     let requested=std::mem::take(&mut self.project_requested);
@@ -139,6 +145,22 @@ impl Cast {
       }
      }
      if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
+      // Never replace the live source with the low-resolution cue thumbnail.
+      // Defer the switch until the requested full image is ready.
+      let image_path=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.clone()).filter(|p|source_kind(p)=="Ảnh");
+      let image_texture=if let Some(path)=image_path{
+       match self.full_image_texture(ctx,&path){
+        Some(texture)=>{self.pending_image_projection=None;Some(texture)},
+        None=>{
+         if self.image_error.as_ref()!=Some(&path){
+          self.pending_image_projection=Some(path);
+          self.status="Đang chuẩn bị ảnh chất lượng cao…".into();
+          self.ensure_image_load(ctx);
+         }
+         return;
+        }
+       }
+      }else{None};
       self.awaiting_frame=false;self.previous=None;self.transition_start=None;
       #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
       #[cfg(windows)] if let Some(handle)=self.selected_window {
@@ -147,7 +169,7 @@ impl Cast {
        }else{self.status="Cửa sổ nguồn không còn tồn tại. Hãy chọn lại.".into();}
        return;
       }
-      if let Some(t)=self.preview.clone().filter(|_|self.selected.and_then(|i|self.files.get(i)).map(|c|&c.path)==self.preview_path.as_ref() && self.preview_path.as_ref().and_then(|p|p.extension()).is_some_and(|e|matches!(e.to_string_lossy().to_lowercase().as_str(),"png"|"jpg"|"jpeg"|"bmp"|"webp"))){self.previous=if self.transition!=Transition::Cut&&self.output_open&&!self.blackout&&!self.test{self.live.clone()}else{None};self.transition_start=self.previous.as_ref().map(|_|std::time::Instant::now());self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;}
+      if let Some(t)=image_texture{self.previous=if self.transition!=Transition::Cut&&self.output_open&&!self.blackout&&!self.test{self.live.clone()}else{None};self.transition_start=self.previous.as_ref().map(|_|std::time::Instant::now());self.live=Some(t);self.output_open=true;self.blackout=false;self.test=false;if self.status=="Đang chuẩn bị ảnh chất lượng cao…"{self.status.clear();}}
       else {
        #[cfg(windows)] if let Some(c)=self.selected.and_then(|i|self.files.get(i)){
         let ext=c.path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -162,14 +184,14 @@ impl Cast {
         }else{self.status="Nguồn chưa được hỗ trợ".into();}
        }
       }
-     }else{self.status="Hãy chọn màn hình phụ".into();}
+     }else{self.pending_image_projection=None;self.status="Hãy chọn màn hình phụ".into();}
     }
     if black_clicked||ctx.input(|i|i.key_pressed(egui::Key::F6)){
      let target=!self.blackout;
      #[cfg(windows)] if let Some(p)=&self.ppt{match p.blackout(target){Ok(())=>self.blackout=target,Err(e)=>self.status=e.to_string()}}else{self.blackout=target;}
      #[cfg(not(windows))]{self.blackout=target;}
     }
-    if stop_clicked||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.project_requested=false;self.blackout=false;self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
+    if stop_clicked||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.project_requested=false;self.pending_image_projection=None;self.blackout=false;self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
  }
  fn fit_controls(&mut self,ui:&mut egui::Ui){
     let width=ui.available_width().min(70.0).max(40.0);
@@ -302,6 +324,7 @@ impl Cast {
     Ok((path,pixels))=>{
      let texture=pixels.map(|image|ctx.load_texture("cue-list-thumbnail",image,egui::TextureOptions::LINEAR));
      self.cue_thumbs.retain(|(p,_)|p!=&path);
+     if self.preview.is_none()&&self.preview_path.as_ref()==Some(&path){self.preview=texture.clone();}
      self.cue_thumbs.push((path,texture));
      while self.cue_thumbs.len()>96{drop(self.cue_thumbs.remove(0));}
     }
@@ -335,10 +358,89 @@ impl Cast {
    ctx.request_repaint();
   });
  }
+ fn ensure_image_load(&mut self,ctx:&egui::Context){
+  if self.image_job.is_some(){ctx.request_repaint_after(std::time::Duration::from_millis(50));return;}
+  let Some(path)=self.preview_path.clone().filter(|p|source_kind(p)=="Ảnh") else{return;};
+  if self.image_error.as_ref()==Some(&path)||self.image_full_data.as_ref().is_some_and(|(p,_)|p==&path)||self.image_full_texture.as_ref().is_some_and(|(p,_)|p==&path){return;}
+  let (tx,rx)=std::sync::mpsc::channel();
+  self.image_job=Some((path.clone(),rx));
+  let ctx=ctx.clone();
+  let _=std::thread::spawn(move||{
+   match image::open(&path){
+    Ok(img)=>{
+     let thumb=img.thumbnail(96,72).to_rgba8();
+     let preview=if img.width()>768||img.height()>576{img.thumbnail(768,576).to_rgba8()}else{img.to_rgba8()};
+     let pixels=egui::ColorImage::from_rgba_unmultiplied([preview.width() as usize,preview.height() as usize],preview.as_raw());
+     let small=egui::ColorImage::from_rgba_unmultiplied([thumb.width() as usize,thumb.height() as usize],thumb.as_raw());
+     if tx.send(ImageLoadEvent::Preview(pixels,small)).is_err(){return;}
+     ctx.request_repaint();
+     let full=if img.width()>3840||img.height()>3840{img.thumbnail(3840,3840).to_rgba8()}else{img.into_rgba8()};
+     let pixels=egui::ColorImage::from_rgba_unmultiplied([full.width() as usize,full.height() as usize],full.as_raw());
+     let _=tx.send(ImageLoadEvent::Full(pixels));
+    }
+    Err(e)=>{let _=tx.send(ImageLoadEvent::Error(format!("Không đọc được ảnh: {e}")));}
+   }
+   ctx.request_repaint();
+  });
+ }
+ fn poll_image_load(&mut self,ctx:&egui::Context){
+  let mut done=false;
+  if let Some((path,rx))=&self.image_job{
+   loop{match rx.try_recv(){
+    Ok(ImageLoadEvent::Preview(pixels,small))=>{
+     let thumbnail=ctx.load_texture("cue-list-thumbnail",small,egui::TextureOptions::LINEAR);
+     self.cue_thumbs.retain(|(p,_)|p!=path);
+     self.cue_thumbs.push((path.clone(),Some(thumbnail)));
+     while self.cue_thumbs.len()>96{drop(self.cue_thumbs.remove(0));}
+     if self.preview_path.as_ref()==Some(path){
+      self.preview=Some(ctx.load_texture("selected-image-preview",pixels,egui::TextureOptions::LINEAR));
+     }
+    }
+    Ok(ImageLoadEvent::Full(pixels))=>{
+     if self.preview_path.as_ref()==Some(path){
+      self.image_full_data=Some((path.clone(),pixels));
+      if self.pending_image_projection.as_ref()==Some(path){self.project_requested=true;}
+     }
+     done=true;break;
+    }
+    Ok(ImageLoadEvent::Error(error))=>{
+     if self.preview_path.as_ref()==Some(path){
+      self.status=error;
+      self.image_error=Some(path.clone());
+      if self.pending_image_projection.as_ref()==Some(path){self.pending_image_projection=None;}
+     }
+     done=true;break;
+    }
+    Err(std::sync::mpsc::TryRecvError::Empty)=>break,
+    Err(std::sync::mpsc::TryRecvError::Disconnected)=>{
+     if self.preview_path.as_ref()==Some(path)&&self.image_full_data.is_none(){
+      self.image_error=Some(path.clone());
+      self.pending_image_projection=None;
+      self.status="Lỗi tải ảnh".into();
+     }
+     done=true;break;
+    }
+   }}
+  }
+  if done{self.image_job=None;}
+ }
+ fn full_image_texture(&mut self,ctx:&egui::Context,path:&std::path::Path)->Option<egui::TextureHandle>{
+  if let Some((_,texture))=self.image_full_texture.as_ref().filter(|(p,_)|p.as_path()==path){return Some(texture.clone());}
+  if self.image_full_data.as_ref().is_some_and(|(p,_)|p.as_path()==path){
+   if let Some((path,pixels))=self.image_full_data.take(){
+    let texture=ctx.load_texture("full-projected-image",pixels,egui::TextureOptions::LINEAR);
+    self.image_full_texture=Some((path,texture.clone()));
+    return Some(texture);
+   }
+  }
+  None
+ }
  fn refresh_preview(&mut self, ctx: &egui::Context) {
   let path = self.selected.and_then(|i| self.files.get(i)).map(|c| c.path.clone());
   if path == self.preview_path { return; }
   self.preview_path = path.clone(); self.preview = None;
+  self.image_full_data=None;self.image_full_texture=None;self.image_error=None;self.pending_image_projection=None;
+  if self.status=="Đang chuẩn bị ảnh chất lượng cao…"{self.status.clear();}
   #[cfg(windows)] {self.preview_pdf=None;self.preview_video=None;self.preview_ppt=None;}
   if let Some(path) = path {
    let ext = path.extension().unwrap_or_default().to_string_lossy().to_lowercase();
@@ -347,10 +449,8 @@ impl Cast {
    #[cfg(windows)] if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){self.preview_ppt=Some(powerpoint::Thumbnail::start(path.clone()));}
    #[cfg(windows)] if ext=="pdf"{self.preview_pdf=Some(pdf::Pdf::render(path.clone(),0));}
    if matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "bmp" | "webp") {
-    match image::open(&path) {
-     Ok(img) => { let img = img.thumbnail(3840, 3840).to_rgba8(); let size = [img.width() as usize,img.height() as usize]; self.preview = Some(ctx.load_texture("selected-image",egui::ColorImage::from_rgba_unmultiplied(size,img.as_raw()),egui::TextureOptions::LINEAR)); }
-     Err(e) => self.status = format!("Không đọc được ảnh: {e}"),
-    }
+    self.preview=self.cue_thumbs.iter().find(|(p,_)|p==&path).and_then(|(_,t)|t.clone());
+    self.ensure_image_load(ctx);
    }
   }
  }
@@ -388,6 +488,8 @@ impl eframe::App for Cast {
   if !dropped.is_empty() { self.add(dropped); }
   self.poll_cue_thumbs(ctx);
   self.refresh_preview(ctx);
+  self.poll_image_load(ctx);
+  self.ensure_image_load(ctx);
   #[cfg(windows)] if let Some((started,before))=&self.browser_pending{
    ctx.request_repaint_after(std::time::Duration::from_millis(250));
    if started.elapsed()>std::time::Duration::from_secs(12){self.browser_pending=None;self.status="Hãy chọn cửa sổ website thủ công.".into();}
@@ -679,13 +781,13 @@ impl eframe::App for Cast {
        let cached=self.cue_thumbs.iter().find(|(p,_)|p==&c.path);
        let preview=if self.preview_path.as_ref()==Some(&c.path){self.preview.as_ref()}else{None};
        let thumb=preview.or_else(||cached.and_then(|(_,t)|t.as_ref())).or_else(||self.thumbnail_cache.iter().find(|(p,_)|p==&c.path).map(|(_,t)|t));
-       if !missing&&kind=="Ảnh"&&cached.is_none()&&thumb.is_none()&&ui.is_rect_visible(r){thumb_requests.push(c.path.clone());}
+       if !missing&&kind=="Ảnh"&&cached.is_none()&&thumb.is_none()&&self.preview_path.as_ref()!=Some(&c.path)&&ui.is_rect_visible(r){thumb_requests.push(c.path.clone());}
        paint_cue_thumbnail(&paint,thumb_rect,kind,if missing{None}else{thumb});
        let text_x=80.0;
        paint.text(r.left_top()+egui::vec2(text_x,7.0),egui::Align2::LEFT_TOP,short_label(&c.name,((r.width()-text_x-5.0)/6.7).max(4.0) as usize),egui::FontId::proportional(13.0),if missing{rgb(0xefb1a0)}else{rgb(0xf0f0f0)});
        let type_label=match kind{"PPT"=>"PowerPoint","Web"=>"Website","Shortcut"=>"Ứng dụng","Audio"=>"Âm thanh",other=>other};
        paint.text(r.left_top()+egui::vec2(text_x,27.0),egui::Align2::LEFT_TOP,if missing{"Thiếu tệp"}else{type_label},egui::FontId::proportional(11.0),if missing{rgb(0xefb1a0)}else{muted()});
-       if response.clicked()||response.double_clicked(){self.selected=Some(i);#[cfg(windows)]{self.selected_window=None;}}
+       if response.clicked()||response.double_clicked(){self.selected=Some(i);#[cfg(windows)]{self.selected_window=None;}ctx.request_repaint();}
        if response.double_clicked(){self.project_requested=true;ctx.request_repaint();}
        if response.drag_started(){self.drag_cue=Some(i);}
        if self.drag_cue.is_some()&&r.contains(ui.input(|v|v.pointer.hover_pos().unwrap_or(egui::Pos2::ZERO))){
