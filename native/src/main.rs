@@ -753,7 +753,6 @@ impl eframe::App for Cast {
    let mut thumb_requests=Vec::new();
    let height=ui.available_height().max(1.0);
    egui::ScrollArea::vertical().id_salt("cue-list").max_height(height).auto_shrink([false,false]).show(ui,|ui|{
-    let list_top=ui.cursor().min.y;
     if self.library_open{
      let mut append=None;
      egui::ScrollArea::vertical().id_salt("library").max_height(100.0).show(ui,|ui|{
@@ -807,8 +806,6 @@ impl eframe::App for Cast {
       });
      });
     }
-    let add_height=(height-(ui.cursor().min.y-list_top)).max(36.0);
-    drop_target(ui,add_height.min(height));
    });
    self.request_cue_thumbs(ctx,thumb_requests);
    if ctx.input(|v|v.pointer.any_released()){self.drag_cue=None;}
@@ -1179,22 +1176,6 @@ mod program_layout_tests{
  }
 }
 // A lightweight, whole-area click/drop target without a bulky button surface.
-fn drop_target(ui:&mut egui::Ui,height:f32)->egui::Response{
- let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),height),egui::Sense::hover());
- let r=egui::Rect::from_min_size(rect.min,egui::vec2(rect.width(),rect.height().min(34.0))).shrink(1.0);
- let color=if response.hovered(){rgb(0x79b9ee)}else{rgb(0x555555)};
- if response.hovered(){ui.painter().rect_filled(r,3.0,rgb(0x263540));}
- let stroke=egui::Stroke::new(1.0_f32,color);
- for (a,b) in [(r.left_top(),r.right_top()),(r.right_top(),r.right_bottom()),(r.right_bottom(),r.left_bottom()),(r.left_bottom(),r.left_top())]{
-  let delta=b-a;let length=delta.length();
-  if length<=0.0{continue;}
-  let dir=delta/length;
-  let mut pos=0.0;
-  while pos<length{ui.painter().line_segment([a+dir*pos,a+dir*(pos+5.0).min(length)],stroke);pos+=9.0;}
- }
- ui.painter().with_clip_rect(rect).text(r.center(),egui::Align2::CENTER_CENTER,"Kéo thả tệp vào đây",egui::FontId::proportional(12.0),muted());
- response
-}
 fn transport_time(position:f64,duration:f64)->String{
  let pos=position.max(0.0) as u64;let total=duration.max(0.0) as u64;
  format!("{:02}:{:02} / {:02}:{:02}",pos/60,pos%60,total/60,total%60)
