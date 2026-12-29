@@ -711,9 +711,9 @@ impl eframe::App for Cast {
     if ui.button("Mở website").clicked(){#[cfg(windows)] self.launch_website(&url);}
    }
    ui.horizontal(|ui|{
-    ui.add(egui::Label::new(egui::RichText::new("Tệp trình chiếu").font(egui::FontId::new(12.0,egui::FontFamily::Name("windows-semibold".into())))).sense(egui::Sense::click()))
-     .on_hover_text("Nhấp chuột phải để quản lý kịch bản, thư viện hoặc thêm website")
-     .context_menu(|ui|{
+    section_title(ui,"Tệp trình chiếu");
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
+     ui.menu_button("Quản lý",|ui|{
       if ui.button("Thêm tệp").clicked(){ui.close_menu();if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
       ui.separator();
    let mut target=self.book.active;
@@ -737,13 +737,15 @@ impl eframe::App for Cast {
       if ui.button("Xuất kịch bản").clicked(){self.export_scenario();ui.close_menu();}
       if ui.button("Kiểm tra tệp").clicked(){self.check_files();ui.close_menu();}
       if ui.button(if self.library_open{"Ẩn thư viện"}else{"Thư viện tệp"}).clicked(){self.library_open=!self.library_open;ui.close_menu();}
-      ui.separator();
-      ui.label("Thêm website");
-      ui.text_edit_singleline(&mut self.website_url);
-      if ui.button("Thêm URL").clicked(){self.add_website();ui.close_menu();}
       #[cfg(windows)] ui.checkbox(&mut self.interactive_preview,"Tương tác xem trước (thử nghiệm)");
      });
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(egui::RichText::new(self.files.len().to_string()).size(11.0).color(muted()));});
+     ui.menu_button("+ Website",|ui|{
+      ui.label("Địa chỉ website");
+      let response=ui.add(egui::TextEdit::singleline(&mut self.website_url).hint_text("https://...").desired_width(240.0));
+      let enter=response.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter));
+      if ui.button("Thêm URL").clicked()||enter{if valid_website(self.website_url.trim()){self.add_website();ui.close_menu();}else{self.status="Địa chỉ website không hợp lệ".into();}}
+     });
+    });
    });
    let mut action:Option<(usize,u8)>=None;
    let mut rename=None;
