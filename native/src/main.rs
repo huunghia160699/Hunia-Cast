@@ -180,7 +180,7 @@ impl Cast {
         }else if matches!(ext.as_str(),"ppt"|"pptx"|"pps"|"ppsx"){
          self.output_open=false;self.live=None;
          let result=(||->windows::core::Result<powerpoint::PowerPoint>{let mut session=powerpoint::PowerPoint::connect()?;session.open(&c.path)?;session.run()?;let monitor=&self.monitors[self.monitor];session.place(monitor.x,monitor.y,monitor.w,monitor.h)?;Ok(session)})();
-         match result{Ok(session)=>{self.ppt_live_texture=None;self.ppt_live_capture=session.hwnd().ok().map(capture::Capture::start);self.ppt=Some(session);self.blackout=false;self.ppt_poll=None;self.ppt_page=1;self.ppt_count=0;self.status="PowerPoint đã gửi yêu cầu định vị trên màn hình phụ.".into();},Err(e)=>self.status=format!("Lỗi PowerPoint: {e}")}
+         match result{Ok(session)=>{self.ppt_live_texture=None;self.ppt_live_capture=session.hwnd().ok().map(|handle|capture::Capture::start(handle,ctx.clone(),true));self.ppt=Some(session);self.blackout=false;self.ppt_poll=None;self.ppt_page=1;self.ppt_count=0;self.status="PowerPoint đã gửi yêu cầu định vị trên màn hình phụ.".into();},Err(e)=>self.status=format!("Lỗi PowerPoint: {e}")}
 
         }else{self.status="Nguồn chưa được hỗ trợ".into();}
        }
