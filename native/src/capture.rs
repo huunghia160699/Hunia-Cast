@@ -118,26 +118,35 @@ use windows_capture::{
 };
 pub struct CapturedFrame {pub width:u32,pub height:u32,pub rgba:Vec<u8>}
 type Latest=Arc<Mutex<Option<CapturedFrame>>>;
-struct Handler {latest:Latest,stop:Arc<AtomicBool>,last_frame:Option<std::time::Instant>}
+struct Handler {latest:Latest,stop:Arc<AtomicBool>,last_frame:Option<std::time::Instant>,preview:bool,ctx:egui::Context}
 impl GraphicsCaptureApiHandler for Handler {
- type Flags=(Latest,Arc<AtomicBool>);
+ type Flags=(Latest,Arc<AtomicBool>,bool,egui::Context);
  type Error=Box<dyn std::error::Error+Send+Sync>;
  fn new(ctx:Context<Self::Flags>)->Result<Self,Self::Error>{
-  Ok(Self{latest:ctx.flags.0,stop:ctx.flags.1,last_frame:None})
+  Ok(Self{latest:ctx.flags.0,stop:ctx.flags.1,last_frame:None,preview:ctx.flags.2,ctx:ctx.flags.3})
  }
  fn on_frame_arrived(&mut self,frame:&mut Frame,control:InternalCaptureControl)->Result<(),Self::Error>{
   if self.stop.load(Ordering::Relaxed){control.stop();return Ok(());}
-  if self.last_frame.is_some_and(|t|t.elapsed()<std::time::Duration::from_millis(FRAME_INTERVAL.load(Ordering::Relaxed))){return Ok(());}
+  if self.last_frame.is_some_and(|t|t.elapsed()<std::time::Duration::from_millis(if self.preview{100}else{FRAME_INTERVAL.load(Ordering::Relaxed)})){return Ok(());}
   self.last_frame=Some(std::time::Instant::now());
   let width=frame.width();let height=frame.height();
   // Avoid GPU readback while the consumer still owns an unread frame.
-  let Ok(mut slot)=self.latest.try_lock() else{return Ok(());};
-  if slot.is_some(){return Ok(());}
+  {let Ok(slot)=self.latest.try_lock() else{return Ok(());};
+  if slot.is_some(){return Ok(());}}
   let Some(expected)=(width as usize).checked_mul(height as usize).and_then(|n|n.checked_mul(4)) else{return Ok(());};
   if expected==0||expected>128*1024*1024{return Ok(());}
   let mut buffer=frame.buffer()?;
   let bytes=buffer.as_nopadding_buffer()?;
-  if bytes.len()==expected {*slot=Some(CapturedFrame{width,height,rgba:bytes.to_vec()});}
+  if bytes.len()==expected {
+   let captured=if self.preview&&(width>640||height>480){
+    let scale=(640.0/width as f32).min(480.0/height as f32);
+    let w=(width as f32*scale).max(1.0) as u32;let h=(height as f32*scale).max(1.0) as u32;
+    let mut rgba=Vec::with_capacity(w as usize*h as usize*4);
+    for y in 0..h{for x in 0..w{let i=((y as u64*height as u64/h as u64)*width as u64+x as u64*width as u64/w as u64) as usize*4;rgba.extend_from_slice(&bytes[i..i+4]);}}
+    CapturedFrame{width:w,height:h,rgba}
+   }else{CapturedFrame{width,height,rgba:bytes.to_vec()}};
+   if let Ok(mut slot)=self.latest.try_lock(){*slot=Some(captured);drop(slot);self.ctx.request_repaint();}
+  }
   Ok(())
  }
  fn on_closed(&mut self)->Result<(),Self::Error>{self.stop.store(true,Ordering::Relaxed);Ok(())}
@@ -146,9 +155,9 @@ pub struct Capture {
  latest:Latest,stop:Arc<AtomicBool>,error:Arc<Mutex<Option<String>>>,
 }
 impl Capture {
- pub fn start(handle:usize)->Self{
+ pub fn start(handle:usize,ctx:egui::Context,preview:bool)->Self{
   let latest=Arc::new(Mutex::new(None));let stop=Arc::new(AtomicBool::new(false));let error=Arc::new(Mutex::new(None));
-  let flags=(latest.clone(),stop.clone());let err=error.clone();let done=stop.clone();
+  let flags=(latest.clone(),stop.clone(),preview,ctx);let err=error.clone();let done=stop.clone();
   std::thread::spawn(move||{
    let result=(||->Result<(),Box<dyn std::error::Error+Send+Sync>>{
     if done.load(Ordering::Relaxed){return Ok(());}
@@ -167,7 +176,7 @@ impl Capture {
   });
   Self{latest,stop,error}
  }
- pub fn take_frame(&self)->Option<CapturedFrame>{self.latest.lock().ok()?.take()}
+ pub fn take_frame(&self)->Option<CapturedFrame>{self.latest.try_lock().ok()?.take()}
  pub fn error(&self)->Option<String>{self.error.lock().ok()?.clone()}
  pub fn ended(&self)->bool{self.stop.load(Ordering::Relaxed)}
 }
