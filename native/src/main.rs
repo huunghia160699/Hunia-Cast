@@ -43,7 +43,7 @@ impl Cast {
    loop{match rx.try_recv(){
     Ok((handle,rgba))=>{
      if self.windows.iter().any(|w|w.handle==handle){
-      let icon=rgba.map(|pixels|ctx.load_texture(format!("window-icon-{handle:x}"),egui::ColorImage::from_rgba_unmultiplied([32,32],&pixels),egui::TextureOptions::LINEAR));
+      let icon=rgba.map(|pixels|ctx.load_texture(format!("window-icon-{handle:x}"),egui::ColorImage::from_rgba_unmultiplied([64,64],&pixels),egui::TextureOptions::LINEAR));
       drop(self.window_icons.insert(handle,icon));
      }
     }
@@ -72,12 +72,12 @@ impl Cast {
   egui::ScrollArea::horizontal().id_salt("open-apps").max_height(44.0).auto_shrink([false,true]).show(ui,|ui|{
    ui.horizontal(|ui|{
     for w in &self.windows{
-     let (r,response)=ui.allocate_exact_size(egui::vec2(32.0,32.0),egui::Sense::click());
+     let (r,response)=ui.allocate_exact_size(egui::vec2(36.0,36.0),egui::Sense::click());
      let selected=self.selected_window==Some(w.handle);
      if selected||response.hovered(){ui.painter().rect_filled(r,4.0,if selected{rgb(0x263f52)}else{rgb(0x393939)});}
      if selected{ui.painter().rect_stroke(r,4.0,egui::Stroke::new(1.0_f32,rgb(0x79b9ee)),egui::StrokeKind::Inside);}
      if let Some(Some(texture))=self.window_icons.get(&w.handle){
-      let icon=egui::Rect::from_center_size(r.center(),egui::vec2(26.0,26.0));
+      let icon=egui::Rect::from_center_size(r.center(),egui::vec2(32.0,32.0));
       ui.painter().image(texture.id(),icon,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
      }else{
       let icon=egui::Rect::from_center_size(r.center(),egui::vec2(22.0,18.0));
@@ -711,7 +711,7 @@ impl eframe::App for Cast {
     if ui.button("Mở website").clicked(){#[cfg(windows)] self.launch_website(&url);}
    }
    ui.horizontal(|ui|{
-    ui.add(egui::Label::new(egui::RichText::new("Tệp trình chiếu").size(11.0).color(muted())).sense(egui::Sense::click()))
+    ui.add(egui::Label::new(egui::RichText::new("Tệp trình chiếu").font(egui::FontId::new(12.0,egui::FontFamily::Name("windows-semibold".into())))).sense(egui::Sense::click()))
      .on_hover_text("Nhấp chuột phải để quản lý kịch bản, thư viện hoặc thêm website")
      .context_menu(|ui|{
       if ui.button("Thêm tệp").clicked(){ui.close_menu();if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
