@@ -141,7 +141,7 @@ impl Cast {
      #[cfg(windows)] if self.selected_window.is_none(){
       if let Some(path)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.clone()).filter(|p|is_shortcut(p)){self.launch_shortcut(&path);return;}
       if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
-       self.launch_website(&url);return;
+       if self.monitors.get(self.monitor).is_some_and(|m|!m.primary){self.launch_website(&url);}else{self.status="Hãy chọn màn hình phụ".into();}return;
       }
      }
      if self.monitors.get(self.monitor).is_some_and(|m|!m.primary) {
@@ -290,7 +290,7 @@ impl Cast {
  fn launch_website(&mut self,url:&str){
   let before=capture::windows().into_iter().map(|w|w.handle).collect();
   match open_website(url){
-   Ok(true)=>{self.browser_pending=Some((std::time::Instant::now(),before));self.status="Đang mở cửa sổ website riêng; hãy xác nhận cửa sổ nguồn.".into();}
+   Ok(true)=>{self.browser_pending=Some((std::time::Instant::now(),before));self.status="Đang mở cửa sổ website riêng…".into();}
    Ok(false)=>{self.browser_pending=None;self.status="Đã mở trình duyệt mặc định. Chọn cửa sổ thủ công.".into();}
    Err(e)=>self.status=e,
   }
@@ -495,7 +495,16 @@ impl eframe::App for Cast {
    if started.elapsed()>std::time::Duration::from_secs(12){self.browser_pending=None;self.status="Hãy chọn cửa sổ website thủ công.".into();}
    else if started.elapsed()>std::time::Duration::from_secs(2){
     let windows=capture::windows();
-    if windows.iter().any(|w|!before.contains(&w.handle)){self.windows=windows;self.browser_pending=None;self.status="Đã phát hiện cửa sổ mới. Chọn đúng website để xem trước.".into();}
+    let candidates=windows.iter().filter(|w|!before.contains(&w.handle)).map(|w|w.handle).collect::<Vec<_>>();
+    let website=self.selected.and_then(|i|self.files.get(i)).is_some_and(|c|valid_website(&c.path.to_string_lossy()));
+    if candidates.len()==1&&website{
+     let handle=candidates[0];
+     if let Some(m)=self.monitors.get(self.monitor).filter(|m|!m.primary){
+      use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowPos,SWP_NOACTIVATE,SWP_NOZORDER};
+      unsafe{SetWindowPos(handle as _,std::ptr::null_mut(),m.x,m.y,m.w,m.h,SWP_NOACTIVATE|SWP_NOZORDER);}
+      self.windows=windows;self.browser_pending=None;self.selected_window=Some(handle);self.selected=None;self.project_requested=true;self.status="Đang kết nối website".into();ctx.request_repaint();
+     }
+    }else if !candidates.is_empty(){self.windows=windows;self.browser_pending=None;self.status="Chọn đúng cửa sổ nguồn để chiếu.".into();}
    }
   }
   #[cfg(windows)] if let Some(job)=&self.preview_pdf{
@@ -707,9 +716,6 @@ impl eframe::App for Cast {
    let mut child=ui.new_child(egui::UiBuilder::new().id_salt("scenario-sources").max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
    child.set_clip_rect(ui.clip_rect().intersect(body));
    let ui=&mut child;
-   if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
-    if ui.button("Mở website").clicked(){#[cfg(windows)] self.launch_website(&url);}
-   }
    ui.horizontal(|ui|{
     section_title(ui,"Tệp trình chiếu");
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
@@ -911,10 +917,19 @@ impl eframe::App for Cast {
    let area=ui.available_rect_before_wrap();
    let rect=program_rect(area,display_ratio);
    // Only allocate and paint the actual projector rectangle; no side gutters.
-   ui.allocate_rect(rect,egui::Sense::hover());
+   let program_response=ui.allocate_rect(rect,egui::Sense::click());
    let program=self.live.as_ref();
    #[cfg(windows)] let program=if self.ppt.is_some(){self.ppt_live_texture.as_ref()}else{program};
    paint_output(ui,rect,program,self.blackout,self.test,self.fit_mode,self.orientation);paint_transition(ui,rect,self.previous.as_ref(),self.transition_start,self.transition,self.fit_mode,self.blackout||self.test,self.transition_ms,self.orientation);
+   #[cfg(windows)] if let (Some(handle),Some(texture))=(self.program_handle,program){
+    if self.capture.is_some()&&!self.blackout&&!self.test&&(program_response.clicked()||program_response.double_clicked()){
+     let size=texture.size_vec2();let sx=rect.width()/size.x;let sy=rect.height()/size.y;
+     let target=match self.fit_mode{FitMode::Fit=>egui::Rect::from_center_size(rect.center(),size*sx.min(sy)),FitMode::Fill=>egui::Rect::from_center_size(rect.center(),size*sx.max(sy)),FitMode::Stretch=>rect};
+     if let Some(pos)=program_response.interact_pointer_pos().filter(|p|target.contains(*p)){
+      if let Err(e)=capture::preview_click(handle,(pos.x-target.left())/target.width(),(pos.y-target.top())/target.height(),program_response.double_clicked()){self.status=e;}
+     }
+    }
+   }
    ui.painter().rect_stroke(rect,0.0,egui::Stroke::new(1.0_f32,rgb(0x3b3b3b)),egui::StrokeKind::Inside);
    if program.is_none()&&!self.blackout&&!self.test{
     ui.painter().text(rect.center(),egui::Align2::CENTER_CENTER,if self.awaiting_frame{"Đang tải nguồn…"}else{"Chưa trình chiếu"},egui::FontId::proportional(13.0),muted());
