@@ -165,7 +165,7 @@ impl Cast {
       #[cfg(windows)] {self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;}
       #[cfg(windows)] if let Some(handle)=self.selected_window {
        if let Some(source)=capture::windows().into_iter().find(|w|w.handle==handle){
-        self.preview_capture=None;self.preview_handle=None;self.window_preview_texture=None;self.program_handle=Some(handle);self.capture=Some(capture::Capture::start(source.handle));self.output_open=true;self.awaiting_frame=true;self.load_started=Some(std::time::Instant::now());self.status="Đang kết nối nguồn cửa sổ".into();
+        self.preview_capture=None;self.preview_handle=None;self.window_preview_texture=None;self.program_handle=Some(handle);self.capture=Some(capture::Capture::start(source.handle,ctx.clone(),false));self.output_open=true;self.awaiting_frame=true;self.load_started=Some(std::time::Instant::now());self.status="Đang kết nối nguồn cửa sổ".into();
        }else{self.status="Cửa sổ nguồn không còn tồn tại. Hãy chọn lại.".into();}
        return;
       }
@@ -501,7 +501,7 @@ impl eframe::App for Cast {
    if self.preview_handle!=desired{
 
     self.preview_handle=desired;self.preview_capture=None;self.window_preview_texture=None;
-    if let Some(source)=self.windows.iter().find(|w|Some(w.handle)==desired){self.preview_capture=Some(capture::Capture::start(source.handle));}
+    if let Some(source)=self.windows.iter().find(|w|Some(w.handle)==desired){self.preview_capture=Some(capture::Capture::start(source.handle,ctx.clone(),true));}
    }
    if let Some(cap)=&self.preview_capture{
     ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -509,7 +509,7 @@ impl eframe::App for Cast {
     self.preview_tick=Some(std::time::Instant::now());
     if let Some(frame)=cap.take_frame(){
      if let Some(img)=image::RgbaImage::from_raw(frame.width,frame.height,frame.rgba){
-      let img=image::DynamicImage::ImageRgba8(img).thumbnail(640,480).to_rgba8();
+      
       let pixels=egui::ColorImage::from_rgba_unmultiplied([img.width() as usize,img.height() as usize],img.as_raw());
       if let Some(t)=&mut self.window_preview_texture{t.set(pixels,egui::TextureOptions::LINEAR);}else{self.window_preview_texture=Some(ctx.load_texture("window-preview",pixels,egui::TextureOptions::LINEAR));}
      }
@@ -548,7 +548,7 @@ impl eframe::App for Cast {
   self.soundboard.shortcuts(ctx, &mut self.audio, &mut self.status);
   #[cfg(windows)] if let Some(player)=&mut self.player { player.set_volume(self.soundboard.video_gain()); let frame=player.poll(ctx);let error=player.status.starts_with("Lỗi video:").then(||player.status.clone());if let Some(frame)=frame{self.accept_frame(frame);}if let Some(error)=error{self.status=error;self.awaiting_frame=false;self.load_started=None;self.player=None;} }
   #[cfg(windows)] if let Some(cap)=&self.capture {
-   ctx.request_repaint_after(std::time::Duration::from_millis(16));
+   ctx.request_repaint_after(std::time::Duration::from_millis(100));
    if let Some(frame)=cap.take_frame(){
     let image=egui::ColorImage::from_rgba_unmultiplied([frame.width as usize,frame.height as usize],&frame.rgba);
     if let Some(t)=&mut self.capture_texture{t.set(image,egui::TextureOptions::LINEAR);}else{self.capture_texture=Some(ctx.load_texture("window-capture",image,egui::TextureOptions::LINEAR));}
