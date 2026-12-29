@@ -1,3 +1,4 @@
+use eframe::egui;
 use windows_sys::Win32::{Foundation::{HWND, LPARAM, BOOL}, UI::WindowsAndMessaging::{EnumWindows, IsWindowVisible, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic}};
 #[derive(Clone, Debug)]
 pub struct WindowSource {
