@@ -714,8 +714,7 @@ impl eframe::App for Cast {
     section_title(ui,"Tệp trình chiếu");
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
      ui.menu_button("Quản lý",|ui|{
-      if ui.button("Thêm tệp").clicked(){ui.close_menu();if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
-      ui.separator();
+
    let mut target=self.book.active;
    egui::ComboBox::from_id_salt("scenario-book").selected_text(&self.book.entries[self.book.active].name).show_ui(ui,|ui|{
     for (i,s) in self.book.entries.iter().enumerate(){ui.selectable_value(&mut target,i,&s.name);}
@@ -745,6 +744,7 @@ impl eframe::App for Cast {
       let enter=response.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter));
       if ui.button("Thêm URL").clicked()||enter{if valid_website(self.website_url.trim()){self.add_website();ui.close_menu();}else{self.status="Địa chỉ website không hợp lệ".into();}}
      });
+     if ui.button("+ Tệp").on_hover_text("Thêm tệp trình chiếu").clicked(){if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
     });
    });
    let mut action:Option<(usize,u8)>=None;
@@ -808,7 +808,7 @@ impl eframe::App for Cast {
      });
     }
     let add_height=(height-(ui.cursor().min.y-list_top)).max(36.0);
-    if drop_target(ui,add_height.min(height)).clicked(){if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
+    drop_target(ui,add_height.min(height));
    });
    self.request_cue_thumbs(ctx,thumb_requests);
    if ctx.input(|v|v.pointer.any_released()){self.drag_cue=None;}
@@ -1180,7 +1180,7 @@ mod program_layout_tests{
 }
 // A lightweight, whole-area click/drop target without a bulky button surface.
 fn drop_target(ui:&mut egui::Ui,height:f32)->egui::Response{
- let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),height),egui::Sense::click());
+ let (rect,response)=ui.allocate_exact_size(egui::vec2(ui.available_width(),height),egui::Sense::hover());
  let r=egui::Rect::from_min_size(rect.min,egui::vec2(rect.width(),rect.height().min(34.0))).shrink(1.0);
  let color=if response.hovered(){rgb(0x79b9ee)}else{rgb(0x555555)};
  if response.hovered(){ui.painter().rect_filled(r,3.0,rgb(0x263540));}
@@ -1192,7 +1192,7 @@ fn drop_target(ui:&mut egui::Ui,height:f32)->egui::Response{
   let mut pos=0.0;
   while pos<length{ui.painter().line_segment([a+dir*pos,a+dir*(pos+5.0).min(length)],stroke);pos+=9.0;}
  }
- ui.painter().with_clip_rect(rect).text(r.center(),egui::Align2::CENTER_CENTER,"+ Thêm tệp hoặc kéo thả",egui::FontId::proportional(12.0),muted());
+ ui.painter().with_clip_rect(rect).text(r.center(),egui::Align2::CENTER_CENTER,"Kéo thả tệp vào đây",egui::FontId::proportional(12.0),muted());
  response
 }
 fn transport_time(position:f64,duration:f64)->String{
