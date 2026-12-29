@@ -24,7 +24,7 @@ enum FitMode{#[default] Fit,Fill,Stretch}
 #[derive(Clone,Copy,Default,PartialEq,Eq,Serialize,Deserialize)]
 enum Transition{#[default] Cut,Fade,Dissolve}
 #[derive(Default)]
-struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] window_icons:std::collections::HashMap<usize,Option<egui::TextureHandle>>, #[cfg(windows)] window_icon_job:Option<std::sync::mpsc::Receiver<(usize,Option<Vec<u8>>)>>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
+struct Cast { control_full:bool, #[cfg(windows)] window_tick:Option<std::time::Instant>, orientation:u8, #[cfg(windows)] d3d_test:Option<projection_window::ProjectionWindow>, renderer_status:String, resource_system:Option<sysinfo::System>,resource_tick:Option<std::time::Instant>,resource_ram:u64,resource_peak:u64,resource_cpu:f32, perf_tick:Option<std::time::Instant>,perf_frames:u64,perf_fps:f32, update_download:Option<std::sync::mpsc::Receiver<updater::DownloadEvent>>,update_ready:Option<tempfile::TempPath>,update_progress:(u64,Option<u64>), update_check:Option<std::sync::mpsc::Receiver<Result<String,String>>>,update_status:String, audio_device:Option<String>, capture_fps:u32,transition_ms:u32, settings_open:bool, #[cfg(windows)] ppt_live_capture:Option<capture::Capture>, #[cfg(windows)] ppt_live_texture:Option<egui::TextureHandle>, ppt_page:i32,ppt_count:i32,ppt_poll:Option<std::time::Instant>, awaiting_frame:bool, load_started:Option<std::time::Instant>, last_logged_status:String, transition:Transition, transition_start:Option<std::time::Instant>, previous:Option<egui::TextureHandle>, fit_mode:FitMode, monitor_tick:Option<std::time::Instant>, audio: Option<audio::Audio>, soundboard: soundboard::Soundboard, files: Vec<Cue>, library: SourceLibrary, library_open: bool, book:ScenarioBook, website_url:String, interactive_preview:bool, #[cfg(windows)] browser_pending:Option<(std::time::Instant,Vec<usize>)>, drag_cue:Option<usize>, project_requested:bool, selected: Option<usize>, widescreen: bool, preview: Option<egui::TextureHandle>, preview_path: Option<PathBuf>, status: String, live: Option<egui::TextureHandle>, output_open: bool, blackout: bool, test: bool, monitors: Vec<Monitor>, monitor: usize, full: bool, #[cfg(windows)] player: Option<video::Playback>, #[cfg(windows)] ppt: Option<powerpoint::PowerPoint>, #[cfg(windows)] windows: Vec<capture::WindowSource>, #[cfg(windows)] window_icons:std::collections::HashMap<usize,Option<egui::TextureHandle>>, #[cfg(windows)] window_icon_job:Option<std::sync::mpsc::Receiver<(usize,Option<Vec<u8>>)>>, #[cfg(windows)] selected_window: Option<usize>, #[cfg(windows)] capture: Option<capture::Capture>, #[cfg(windows)] capture_texture: Option<egui::TextureHandle>, #[cfg(windows)] pdf_job: Option<pdf::Pdf>, #[cfg(windows)] pdf_path: Option<PathBuf>, pdf_index: u32, pdf_count: u32, #[cfg(windows)] preview_pdf: Option<pdf::Pdf>, #[cfg(windows)] preview_video: Option<video::Thumbnail>, thumbnail_cache: Vec<(PathBuf,egui::TextureHandle)>, cue_thumbs:Vec<(PathBuf,Option<egui::TextureHandle>)>, cue_thumb_job:Option<std::sync::mpsc::Receiver<(PathBuf,Option<egui::ColorImage>)>>, #[cfg(windows)] preview_ppt:Option<powerpoint::Thumbnail>, #[cfg(windows)] preview_capture:Option<capture::Capture>, #[cfg(windows)] preview_handle:Option<usize>, #[cfg(windows)] window_preview_texture:Option<egui::TextureHandle>, #[cfg(windows)] program_handle:Option<usize>, #[cfg(windows)] preview_tick:Option<std::time::Instant> }
 #[derive(Serialize,Deserialize)]
 #[serde(default)]
 struct Preferences{orientation:u8,audio_device:Option<String>,capture_fps:u32,transition_ms:u32,widescreen:bool,fit:FitMode,transition:Transition,full:bool,display:Option<(i32,i32,i32,i32)>}
@@ -294,6 +294,47 @@ impl Cast {
   #[cfg(windows)]{self.selected_window=None;}
   self.website_url.clear();self.save();
  }
+ // Small list thumbnails are independent of the full-resolution projection texture.
+ fn poll_cue_thumbs(&mut self,ctx:&egui::Context){
+  let mut done=false;
+  if let Some(rx)=&self.cue_thumb_job{
+   loop{match rx.try_recv(){
+    Ok((path,pixels))=>{
+     let texture=pixels.map(|image|ctx.load_texture("cue-list-thumbnail",image,egui::TextureOptions::LINEAR));
+     self.cue_thumbs.retain(|(p,_)|p!=&path);
+     self.cue_thumbs.push((path,texture));
+     while self.cue_thumbs.len()>96{drop(self.cue_thumbs.remove(0));}
+    }
+    Err(std::sync::mpsc::TryRecvError::Empty)=>break,
+    Err(std::sync::mpsc::TryRecvError::Disconnected)=>{done=true;break;}
+   }}
+  }
+  if done{self.cue_thumb_job=None;}
+ }
+ fn request_cue_thumbs(&mut self,ctx:&egui::Context,paths:Vec<PathBuf>){
+  if self.cue_thumb_job.is_some(){ctx.request_repaint_after(std::time::Duration::from_millis(120));return;}
+  let mut batch=Vec::new();
+  for path in paths{
+   if !self.cue_thumbs.iter().any(|(p,_)|p==&path)&&!batch.contains(&path){batch.push(path);}
+   if batch.len()>=8{break;}
+  }
+  if batch.is_empty(){return;}
+  let (tx,rx)=std::sync::mpsc::channel();
+  self.cue_thumb_job=Some(rx);
+  let ctx=ctx.clone();
+  let _=std::thread::spawn(move||{
+   for path in batch{
+    let pixels=image::open(&path).ok().map(|img|{
+     let img=img.thumbnail(96,72).to_rgba8();
+     egui::ColorImage::from_rgba_unmultiplied([img.width() as usize,img.height() as usize],img.as_raw())
+    });
+    if tx.send((path,pixels)).is_err(){break;}
+    ctx.request_repaint();
+   }
+   drop(tx);
+   ctx.request_repaint();
+  });
+ }
  fn refresh_preview(&mut self, ctx: &egui::Context) {
   let path = self.selected.and_then(|i| self.files.get(i)).map(|c| c.path.clone());
   if path == self.preview_path { return; }
@@ -345,6 +386,7 @@ impl eframe::App for Cast {
   }
   let dropped = ctx.input(|i| i.raw.dropped_files.iter().filter_map(|f| f.path.clone()).collect::<Vec<_>>());
   if !dropped.is_empty() { self.add(dropped); }
+  self.poll_cue_thumbs(ctx);
   self.refresh_preview(ctx);
   #[cfg(windows)] if let Some((started,before))=&self.browser_pending{
    ctx.request_repaint_after(std::time::Duration::from_millis(250));
@@ -452,7 +494,7 @@ impl eframe::App for Cast {
     ui.label(format!("Nguồn: {} · Bộ nhớ thumbnail: {} mục",self.files.len(),self.thumbnail_cache.len()));
     let cache_bytes:usize=self.thumbnail_cache.iter().map(|(_,t)|{let [w,h]=t.size();w.saturating_mul(h).saturating_mul(4)}).sum();
     ui.label(format!("Thumbnail RGBA ước tính: {:.1} MiB / 32 MiB",cache_bytes as f64/1048576.0));
-    if ui.button("Dọn bộ nhớ đệm").clicked(){self.thumbnail_cache.clear();}
+    if ui.button("Dọn bộ nhớ đệm").clicked(){self.thumbnail_cache.clear();self.cue_thumbs.clear();}
     ui.label(format!("RAM: {:.1} MiB · Đỉnh đã đo: {:.1} MiB",self.resource_ram as f64/1048576.0,self.resource_peak as f64/1048576.0));
     ui.label(format!("CPU tiến trình: {:.1}% (100% = một lõi logic)",self.resource_cpu));
     #[cfg(windows)] if ui.button("Kiểm tra Direct3D 11").clicked(){self.renderer_status=match renderer::RendererDevice::new(){Ok(device)=>device.describe(),Err(e)=>format!("Direct3D 11 không khả dụng: {e}")};}
@@ -604,6 +646,7 @@ impl eframe::App for Cast {
    let mut action:Option<(usize,u8)>=None;
    let mut rename=None;
    let mut reorder=None;
+   let mut thumb_requests=Vec::new();
    let height=ui.available_height().max(1.0);
    egui::ScrollArea::vertical().id_salt("cue-list").max_height(height).auto_shrink([false,false]).show(ui,|ui|{
     let list_top=ui.cursor().min.y;
@@ -622,17 +665,26 @@ impl eframe::App for Cast {
      ui.push_id(i,|ui|{
       ui.horizontal(|ui|{
        let row_width=ui.available_width();
-       let size=egui::vec2((row_width-31.0).max(36.0),35.0);
+       let size=egui::vec2((row_width-36.0).max(36.0),49.0);
        let (r,response)=ui.allocate_exact_size(size,egui::Sense::click_and_drag());
-       let fill=if row_selected{rgb(0x263f52)}else if response.hovered(){rgb(0x393939)}else{rgb(0x303030)};
-       let edge=if row_selected{rgb(0x79b9ee)}else{rgb(0x484848)};
-       let row=egui::Rect::from_min_size(r.min,egui::vec2(row_width,35.0));
-       ui.painter().rect_filled(row,4.0,fill);
-       ui.painter().rect_stroke(row,4.0,egui::Stroke::new(1.0_f32,edge),egui::StrokeKind::Inside);
+       let fill=if row_selected{rgb(0x263f52)}else if response.hovered(){rgb(0x393939)}else{rgb(0x2c2c2c)};
+       let edge=if row_selected{rgb(0x79b9ee)}else{rgb(0x3e3e3e)};
+       let row=egui::Rect::from_min_size(r.min,egui::vec2(row_width,49.0));
+       ui.painter().rect_filled(row,5.0,fill);
+       ui.painter().rect_stroke(row,5.0,egui::Stroke::new(1.0_f32,edge),egui::StrokeKind::Inside);
        let paint=ui.painter().with_clip_rect(r);
-       paint.text(r.left_center()+egui::vec2(5.0,0.0),egui::Align2::LEFT_CENTER,format!("{:02}",i+1),egui::FontId::proportional(10.0),muted());
-       paint.text(r.left_top()+egui::vec2(25.0,4.0),egui::Align2::LEFT_TOP,short_label(&c.name,((r.width()-30.0)/6.0).max(4.0) as usize),egui::FontId::proportional(11.0),if missing{rgb(0xefb1a0)}else{rgb(0xe7e7e7)});
-       paint.text(r.left_top()+egui::vec2(25.0,19.0),egui::Align2::LEFT_TOP,if missing{"Thiếu tệp"}else{source_kind(&c.path)},egui::FontId::proportional(10.0),muted());
+       let kind=source_kind(&c.path);
+       paint.text(r.left_center()+egui::vec2(13.0,0.0),egui::Align2::CENTER_CENTER,format!("{:02}",i+1),egui::FontId::proportional(12.0),if row_selected{rgb(0x9fc9e9)}else{muted()});
+       let thumb_rect=egui::Rect::from_center_size(r.left_center()+egui::vec2(51.0,0.0),egui::vec2(46.0,34.0));
+       let cached=self.cue_thumbs.iter().find(|(p,_)|p==&c.path);
+       let preview=if self.preview_path.as_ref()==Some(&c.path){self.preview.as_ref()}else{None};
+       let thumb=preview.or_else(||cached.and_then(|(_,t)|t.as_ref())).or_else(||self.thumbnail_cache.iter().find(|(p,_)|p==&c.path).map(|(_,t)|t));
+       if !missing&&kind=="Ảnh"&&cached.is_none()&&thumb.is_none()&&ui.is_rect_visible(r){thumb_requests.push(c.path.clone());}
+       paint_cue_thumbnail(&paint,thumb_rect,kind,if missing{None}else{thumb});
+       let text_x=80.0;
+       paint.text(r.left_top()+egui::vec2(text_x,7.0),egui::Align2::LEFT_TOP,short_label(&c.name,((r.width()-text_x-5.0)/6.7).max(4.0) as usize),egui::FontId::proportional(13.0),if missing{rgb(0xefb1a0)}else{rgb(0xf0f0f0)});
+       let type_label=match kind{"PPT"=>"PowerPoint","Web"=>"Website","Shortcut"=>"Ứng dụng","Audio"=>"Âm thanh",other=>other};
+       paint.text(r.left_top()+egui::vec2(text_x,27.0),egui::Align2::LEFT_TOP,if missing{"Thiếu tệp"}else{type_label},egui::FontId::proportional(11.0),if missing{rgb(0xefb1a0)}else{muted()});
        if response.clicked()||response.double_clicked(){self.selected=Some(i);#[cfg(windows)]{self.selected_window=None;}}
        if response.double_clicked(){self.project_requested=true;ctx.request_repaint();}
        if response.drag_started(){self.drag_cue=Some(i);}
@@ -654,6 +706,7 @@ impl eframe::App for Cast {
     let add_height=(height-(ui.cursor().min.y-list_top)).max(36.0);
     if drop_target(ui,add_height.min(height)).clicked(){if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
    });
+   self.request_cue_thumbs(ctx,thumb_requests);
    if ctx.input(|v|v.pointer.any_released()){self.drag_cue=None;}
    if let Some((i,name))=rename{if let Some(c)=self.files.get_mut(i){c.name=name;self.save();}}
    if let Some((from,to))=reorder{
@@ -906,6 +959,25 @@ fn paint_transition(ui:&egui::Ui,rect:egui::Rect,previous:Option<&egui::TextureH
 // Native equivalent of develop/src/style.css; no WebView or web frontend.
 fn rgb(n:u32)->egui::Color32{egui::Color32::from_rgb((n>>16) as u8,(n>>8) as u8,n as u8)}
 fn muted()->egui::Color32{rgb(0xa4a4a4)}
+fn paint_cue_thumbnail(p:&egui::Painter,rect:egui::Rect,kind:&str,texture:Option<&egui::TextureHandle>){
+ p.rect_filled(rect,4.0,rgb(0x1c1c1c));
+ if let Some(t)=texture{
+  let size=t.size_vec2();
+  let scale=(rect.width()/size.x).min(rect.height()/size.y);
+  let fitted=egui::Rect::from_center_size(rect.center(),size*scale);
+  p.image(t.id(),fitted,egui::Rect::from_min_max(egui::Pos2::ZERO,egui::pos2(1.0,1.0)),egui::Color32::WHITE);
+ }else{
+  let (label,color)=match kind{
+   "Ảnh"=>("IMG",0x82b4a0),"Video"=>("VID",0x84b8e5),"PPT"=>("PPT",0xe09172),
+   "PDF"=>("PDF",0xe18b89),"Web"=>("WEB",0x80b8ce),"Shortcut"=>("APP",0xa9b6ce),
+   "Audio"=>("AUD",0xb6a2d6),_=>("FILE",0xb7b7b7)
+  };
+  let color=rgb(color);
+  let icon=egui::Rect::from_center_size(rect.center(),egui::vec2(31.0,23.0));
+  p.rect_stroke(icon,3.0,egui::Stroke::new(1.0_f32,color),egui::StrokeKind::Inside);
+  p.text(icon.center(),egui::Align2::CENTER_CENTER,label,egui::FontId::proportional(10.0),color);
+ }
+}
 // Draw native vector symbols rather than relying on icon fonts.
 fn projection_icon(ui:&mut egui::Ui,enabled:bool,kind:u8,selected:bool)->egui::Response{
  let fill=match kind{0=>rgb(0x236da8),1 if selected=>rgb(0x735023),2=>rgb(0x392b2b),_=>rgb(0x303030)};
