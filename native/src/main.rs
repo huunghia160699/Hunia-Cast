@@ -534,7 +534,7 @@ impl eframe::App for Cast {
     ui.horizontal(|ui|{
      ui.spacing_mut().interact_size.y=28.0;
      ui.spacing_mut().item_spacing.x=5.0;
-     section_title(ui,"Xem trước");
+     if ui.add_sized([30.0,28.0],egui::Button::new("⚙")).on_hover_text("Cài đặt (F10)").clicked(){self.settings_open=!self.settings_open;ctx.request_repaint();}
      let controls_width=172.0+70.0+2.0*30.0+4.0*ui.spacing().item_spacing.x;
      ui.add_space((ui.available_width()-controls_width).max(0.0));
      self.device_controls(ui);
@@ -544,7 +544,7 @@ impl eframe::App for Cast {
    }else{
     ui.horizontal(|ui|{
      ui.spacing_mut().interact_size.y=28.0;
-     section_title(ui,"Xem trước");
+     if ui.add_sized([30.0,28.0],egui::Button::new("⚙")).on_hover_text("Cài đặt (F10)").clicked(){self.settings_open=!self.settings_open;ctx.request_repaint();}
      let controls_width=2.0*30.0+2.0*ui.spacing().item_spacing.x;
      ui.add_space((ui.available_width()-controls_width).max(0.0));
      self.projection_controls(ui,ctx);
