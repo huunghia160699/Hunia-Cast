@@ -115,8 +115,8 @@ impl Cast {
  // Compact, always-visible presentation controls. Projection execution and the
  // audience renderer remain unchanged.
  fn projection_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
-   let button_width=ui.available_width().max(1.0);
-   let button_size=egui::vec2(button_width,28.0);
+   let button_width=ui.available_width().min(150.0).max(1.0);
+   let button_size=egui::vec2(button_width,40.0);
    let project_label=match self.selected.and_then(|i|self.files.get(i)).map(|c|source_kind(&c.path)){Some("PPT")=>"Chiếu PPT",Some("Video")=>"Chiếu video",Some("PDF")=>"Chiếu PDF",Some("Web")=>"Chiếu web",Some("Shortcut")=>"Chiếu ứng dụng",_=>"Chiếu ảnh"};
    #[cfg(windows)] let project_label=if self.selected_window.is_some(){"Chiếu ứng dụng"}else{project_label};
     let has_source=self.selected.and_then(|i|self.files.get(i)).is_some();
@@ -176,7 +176,7 @@ impl Cast {
  }
  fn device_controls(&mut self,ui:&mut egui::Ui){
   section_title(ui,"Màn hình đầu ra");
-  let picker_width=(ui.available_width()-4.0).max(40.0);
+  let picker_width=(ui.available_width().min(150.0)-4.0).max(40.0);
   let label=self.monitors.get(self.monitor).filter(|m|!m.primary).map(|_|format!("Màn hình {}",self.monitor+1)).unwrap_or_else(||"Chưa kết nối".into());
   egui::ComboBox::from_id_salt("monitor").width(picker_width).selected_text(label).show_ui(ui,|ui|{
    for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
@@ -654,10 +654,14 @@ impl eframe::App for Cast {
     let mut child=ui.new_child(egui::UiBuilder::new().id_salt("scenario-controls").max_rect(control_rect).layout(egui::Layout::top_down(egui::Align::Min)));
     child.set_clip_rect(ui.clip_rect().intersect(control_rect));
     egui::ScrollArea::vertical().id_salt("control-scroll").max_height(control_rect.height()).auto_shrink([false,false]).show(&mut child,|ui|{
-     self.device_controls(ui);
-     ui.separator();
-     section_title(ui,"Điều khiển");
-     self.projection_controls(ui,ctx);
+     ui.vertical_centered(|ui|{
+      ui.spacing_mut().interact_size.y=34.0;
+      ui.spacing_mut().item_spacing.y=6.0;
+      self.device_controls(ui);
+      ui.separator();
+      section_title(ui,"Điều khiển");
+      self.projection_controls(ui,ctx);
+     });
     });
    }
    #[cfg(windows)]{
