@@ -179,7 +179,7 @@ impl Soundboard {
                             let response=ui.add(egui::Button::new(crate::short_label(&label,23)).fill(fill).min_size(egui::vec2(94.0,28.0)).sense(egui::Sense::click_and_drag())).on_hover_text(hint);
                             if response.clicked(){*action=Some(if assigned&&!missing{Action::Play(i)}else{Action::Assign(i)});}
                             if response.drag_started(){this.drag_tag=Some(i);}
-                            if response.hovered()&&ui.input(|input|input.pointer.any_released()){if let Some(from)=this.drag_tag{reorder=Some((from,i));}}
+                            if ui.input(|input|input.pointer.any_released()&&input.pointer.interact_pos().is_some_and(|p|response.rect.contains(p))){if let Some(from)=this.drag_tag{reorder=Some((from,i));}}
                             response.context_menu(|ui|{
                                 ui.label("Tên");
                                 *changed|=ui.text_edit_singleline(&mut tag.name).changed();
