@@ -88,7 +88,6 @@ impl Cast {
   });
  }
  fn selected_preview_ui(&mut self,ui:&mut egui::Ui,w:f32,height:f32){
-   section_title(ui,"Xem trước");
    let (area,response) = ui.allocate_exact_size(egui::vec2(w,height),if self.interactive_preview{egui::Sense::click()}else{egui::Sense::hover()});
    ui.painter().rect_filled(area,2.0,egui::Color32::BLACK);
    let mut selected_preview=self.preview.as_ref();
@@ -115,16 +114,18 @@ impl Cast {
  // Compact, always-visible presentation controls. Projection execution and the
  // audience renderer remain unchanged.
  fn projection_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
-   let button_width=ui.available_width().min(150.0).max(1.0);
-   let button_size=egui::vec2(button_width,40.0);
    let project_label=match self.selected.and_then(|i|self.files.get(i)).map(|c|source_kind(&c.path)){Some("PPT")=>"Chiếu PPT",Some("Video")=>"Chiếu video",Some("PDF")=>"Chiếu PDF",Some("Web")=>"Chiếu web",Some("Shortcut")=>"Chiếu ứng dụng",_=>"Chiếu ảnh"};
    #[cfg(windows)] let project_label=if self.selected_window.is_some(){"Chiếu ứng dụng"}else{project_label};
     let has_source=self.selected.and_then(|i|self.files.get(i)).is_some();
     #[cfg(windows)] let has_source=has_source||self.selected_window.is_some();
     let active=self.output_open;
     #[cfg(windows)] let active=active||self.ppt.is_some();
+    // Draw all icons before executing actions so a capture/URL early return cannot hide a button.
+    let play_clicked=projection_icon(ui,has_source,0,false).on_hover_text(format!("{project_label} (F5)")).clicked();
+    let black_clicked=projection_icon(ui,active,1,self.blackout).on_hover_text(if self.blackout{"Bỏ màn hình đen (F6)"}else{"Màn hình đen (F6)"}).clicked();
+    let stop_clicked=projection_icon(ui,active,2,false).on_hover_text("Dừng trình chiếu (F7)").clicked();
     let requested=std::mem::take(&mut self.project_requested);
-    if ui.add_enabled(has_source,egui::Button::new(project_label).min_size(button_size).fill(rgb(0x236da8)).stroke(egui::Stroke::new(1.0_f32,rgb(0x4389bf)))).on_hover_text("Trình chiếu (F5)").clicked() || (requested&&has_source) {
+    if play_clicked || (requested&&has_source) {
      self.project_requested=false;
      self.full=true;
      self.refresh_preview(ctx);
@@ -160,15 +161,16 @@ impl Cast {
       }
      }else{self.status="Hãy chọn màn hình phụ".into();}
     }
-    if ui.add_enabled(self.monitors.get(self.monitor).is_some_and(|m|!m.primary),egui::Button::new("Kiểm tra").min_size(button_size)).on_hover_text("Hiện mẫu kiểm tra trên màn phụ").clicked(){#[cfg(windows)] {self.ppt=None;self.player=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} self.awaiting_frame=false;self.load_started=None;self.previous=None;self.transition_start=None;self.full=true;self.output_open=true;self.test=true;self.blackout=false;}
-    if ui.add_enabled(active,egui::Button::new(if self.blackout{"Bỏ màn đen"}else{"Màn hình đen"}).min_size(button_size).selected(self.blackout)).on_hover_text("Bật / tắt màn hình đen (F6)").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F6)){
+    if black_clicked||ctx.input(|i|i.key_pressed(egui::Key::F6)){
      let target=!self.blackout;
      #[cfg(windows)] if let Some(p)=&self.ppt{match p.blackout(target){Ok(())=>self.blackout=target,Err(e)=>self.status=e.to_string()}}else{self.blackout=target;}
      #[cfg(not(windows))]{self.blackout=target;}
     }
-    if ui.add_enabled(active,egui::Button::new(egui::RichText::new("Dừng").color(rgb(0xeeb6b6))).min_size(button_size).fill(rgb(0x392b2b)).stroke(egui::Stroke::new(1.0_f32,rgb(0x744747)))).on_hover_text("Dừng trình chiếu (F7)").clicked()||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
-    ui.separator();
-    egui::ComboBox::from_id_salt("fit-mode").width((button_width-4.0).max(40.0)).selected_text(match self.fit_mode{FitMode::Fit=>"Fit",FitMode::Fill=>"Fill",FitMode::Stretch=>"Stretch"}).show_ui(ui,|ui|{
+    if stop_clicked||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
+ }
+ fn fit_controls(&mut self,ui:&mut egui::Ui){
+    let width=(ui.available_width().min(150.0)-4.0).max(40.0);
+    egui::ComboBox::from_id_salt("fit-mode").width(width).selected_text(match self.fit_mode{FitMode::Fit=>"Fit",FitMode::Fill=>"Fill",FitMode::Stretch=>"Stretch"}).show_ui(ui,|ui|{
      ui.selectable_value(&mut self.fit_mode,FitMode::Fit,"Fit");
      ui.selectable_value(&mut self.fit_mode,FitMode::Fill,"Fill");
      ui.selectable_value(&mut self.fit_mode,FitMode::Stretch,"Stretch");
@@ -528,6 +530,13 @@ impl eframe::App for Cast {
    // Full-width black canvas; aspect-fit original content within a stable height.
    let available=ui.available_width();
    let preview_height=(ui.available_height()*0.26).clamp(40.0,220.0);
+   ui.horizontal(|ui|{
+    section_title(ui,"Xem trước");
+    let gap=ui.spacing().item_spacing.x;
+    let remaining=ui.available_width();
+    ui.add_space((remaining-3.0*34.0-3.0*gap).max(0.0));
+    self.projection_controls(ui,ctx);
+   });
    self.selected_preview_ui(ui,available,preview_height);
    ui.add_space(4.0);
    // Reserve a fixed bottom strip for running applications.
@@ -611,7 +620,7 @@ impl eframe::App for Cast {
        paint.text(r.left_top()+egui::vec2(25.0,4.0),egui::Align2::LEFT_TOP,short_label(&c.name,((r.width()-30.0)/6.0).max(4.0) as usize),egui::FontId::proportional(11.0),if missing{rgb(0xefb1a0)}else{rgb(0xe7e7e7)});
        paint.text(r.left_top()+egui::vec2(25.0,19.0),egui::Align2::LEFT_TOP,if missing{"Thiếu tệp"}else{source_kind(&c.path)},egui::FontId::proportional(10.0),muted());
        if response.clicked()||response.double_clicked(){self.selected=Some(i);#[cfg(windows)]{self.selected_window=None;}}
-       if response.double_clicked(){self.project_requested=true;}
+       if response.double_clicked(){self.project_requested=true;ctx.request_repaint();}
        if response.drag_started()&&self.query.is_empty(){self.drag_cue=Some(i);}
        if self.drag_cue.is_some()&&r.contains(ui.input(|v|v.pointer.hover_pos().unwrap_or(egui::Pos2::ZERO))){
         ui.painter().line_segment([r.left_bottom(),r.right_bottom()],egui::Stroke::new(2.0_f32,rgb(0x79b9ee)));
@@ -641,7 +650,7 @@ impl eframe::App for Cast {
    }
    if let Some((i,a))=action{
     if i<self.files.len(){self.selected=Some(i);#[cfg(windows)]{self.selected_window=None;}
-     match a{0 if i>0=>{self.files.swap(i,i-1);self.selected=Some(i-1);},1 if i+1<self.files.len()=>{self.files.swap(i,i+1);self.selected=Some(i+1);},2=>{let c=self.files[i].clone();self.files.insert(i+1,c);self.selected=Some(i+1);},3=>{self.files.remove(i);self.selected=if self.files.is_empty(){None}else{Some(i.min(self.files.len()-1))};},4=>self.project_requested=true,_=>{}}
+     match a{0 if i>0=>{self.files.swap(i,i-1);self.selected=Some(i-1);},1 if i+1<self.files.len()=>{self.files.swap(i,i+1);self.selected=Some(i+1);},2=>{let c=self.files[i].clone();self.files.insert(i+1,c);self.selected=Some(i+1);},3=>{self.files.remove(i);self.selected=if self.files.is_empty(){None}else{Some(i.min(self.files.len()-1))};},4=>{self.project_requested=true;ctx.request_repaint();},_=>{}}
      self.save();
     }
    }
@@ -656,8 +665,8 @@ impl eframe::App for Cast {
       ui.spacing_mut().item_spacing.y=6.0;
       self.device_controls(ui);
       ui.separator();
-      section_title(ui,"Điều khiển");
-      self.projection_controls(ui,ctx);
+      section_title(ui,"Tỷ lệ nội dung");
+      self.fit_controls(ui);
      });
     });
    }
@@ -898,6 +907,27 @@ fn paint_transition(ui:&egui::Ui,rect:egui::Rect,previous:Option<&egui::TextureH
 // Native equivalent of develop/src/style.css; no WebView or web frontend.
 fn rgb(n:u32)->egui::Color32{egui::Color32::from_rgb((n>>16) as u8,(n>>8) as u8,n as u8)}
 fn muted()->egui::Color32{rgb(0xa4a4a4)}
+// Draw native vector symbols rather than relying on icon fonts.
+fn projection_icon(ui:&mut egui::Ui,enabled:bool,kind:u8,selected:bool)->egui::Response{
+ let fill=match kind{0=>rgb(0x236da8),1 if selected=>rgb(0x735023),2=>rgb(0x392b2b),_=>rgb(0x303030)};
+ let edge=match kind{0=>rgb(0x4389bf),1 if selected=>rgb(0xc68b43),2=>rgb(0x744747),_=>rgb(0x484848)};
+ let response=ui.add_enabled(enabled,egui::Button::new("").min_size(egui::vec2(34.0,30.0)).fill(fill).stroke(egui::Stroke::new(1.0_f32,edge)));
+ let p=ui.painter();
+ let c=response.rect.center();
+ let ink=if !enabled{rgb(0x767676)}else if kind==2{rgb(0xeeb6b6)}else{rgb(0xf1f1f1)};
+ match kind{
+  0=>{let _=p.add(egui::Shape::convex_polygon(vec![c+egui::vec2(-5.0,-7.0),c+egui::vec2(7.0,0.0),c+egui::vec2(-5.0,7.0)],ink,egui::Stroke::NONE));}
+  1=>{
+   let screen=egui::Rect::from_center_size(c-egui::vec2(0.0,2.0),egui::vec2(17.0,12.0));
+   p.rect_filled(screen,1.0,egui::Color32::BLACK);
+   p.rect_stroke(screen,1.0,egui::Stroke::new(1.3_f32,ink),egui::StrokeKind::Inside);
+   p.line_segment([c+egui::vec2(0.0,4.0),c+egui::vec2(0.0,7.0)],egui::Stroke::new(1.3_f32,ink));
+   p.line_segment([c+egui::vec2(-4.0,7.0),c+egui::vec2(4.0,7.0)],egui::Stroke::new(1.3_f32,ink));
+  }
+  _=>{p.rect_filled(egui::Rect::from_center_size(c,egui::vec2(12.0,12.0)),1.0,ink);}
+ }
+ response
+}
 fn console_frame(color:u32)->egui::Frame{egui::Frame::NONE.fill(rgb(color)).inner_margin(egui::Margin::same(7))}
 // Match the projector-column width to the usable stage height and actual
 // display ratio. Keep a minimum cue panel and enough width for controls.
