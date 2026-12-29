@@ -81,7 +81,8 @@ impl Cast {
       ui.painter().rect_stroke(icon,2.0,egui::Stroke::new(1.0_f32,color),egui::StrokeKind::Inside);
       ui.painter().text(icon.center(),egui::Align2::CENTER_CENTER,w.title.chars().take(2).collect::<String>().to_uppercase(),egui::FontId::proportional(9.0),color);
      }
-     if response.clicked(){self.selected_window=if selected{None}else{Some(w.handle)};if !selected{self.selected=None;}}
+     if response.double_clicked(){self.selected_window=Some(w.handle);self.selected=None;self.project_requested=true;ui.ctx().request_repaint();}
+     else if response.clicked(){self.selected_window=if selected{None}else{Some(w.handle)};if !selected{self.selected=None;}}
      response.on_hover_text(format!("{}{}",w.title,if w.minimized{" (Thu nhỏ)"}else{""}));
     }
    });
@@ -114,18 +115,21 @@ impl Cast {
  // Compact, always-visible presentation controls. Projection execution and the
  // audience renderer remain unchanged.
  fn projection_controls(&mut self,ui:&mut egui::Ui,ctx:&egui::Context){
-   let project_label=match self.selected.and_then(|i|self.files.get(i)).map(|c|source_kind(&c.path)){Some("PPT")=>"Chiếu PPT",Some("Video")=>"Chiếu video",Some("PDF")=>"Chiếu PDF",Some("Web")=>"Chiếu web",Some("Shortcut")=>"Chiếu ứng dụng",_=>"Chiếu ảnh"};
-   #[cfg(windows)] let project_label=if self.selected_window.is_some(){"Chiếu ứng dụng"}else{project_label};
     let has_source=self.selected.and_then(|i|self.files.get(i)).is_some();
     #[cfg(windows)] let has_source=has_source||self.selected_window.is_some();
     let active=self.output_open;
     #[cfg(windows)] let active=active||self.ppt.is_some();
     // Draw all icons before executing actions so a capture/URL early return cannot hide a button.
-    let play_clicked=projection_icon(ui,has_source,0,false).on_hover_text(format!("{project_label} (F5)")).clicked();
+    let toggle_clicked=projection_icon(ui,active||!self.files.is_empty(),if active{2}else{0},false).on_hover_text(if active{"Dừng trình chiếu (F7)"}else{"Chiếu tệp đầu tiên trong danh sách"}).clicked();
     let black_clicked=projection_icon(ui,active,1,self.blackout).on_hover_text(if self.blackout{"Bỏ màn hình đen (F6)"}else{"Màn hình đen (F6)"}).clicked();
-    let stop_clicked=projection_icon(ui,active,2,false).on_hover_text("Dừng trình chiếu (F7)").clicked();
+    let stop_clicked=toggle_clicked&&active;
+    let start_first=toggle_clicked&&!active&&!self.files.is_empty();
     let requested=std::mem::take(&mut self.project_requested);
-    if play_clicked || (requested&&has_source) {
+    if start_first{
+     self.selected=Some(0);
+     #[cfg(windows)] {self.selected_window=None;}
+    }
+    if !stop_clicked&&(start_first||(requested&&has_source)) {
      self.project_requested=false;
      self.full=true;
      self.refresh_preview(ctx);
@@ -166,10 +170,10 @@ impl Cast {
      #[cfg(windows)] if let Some(p)=&self.ppt{match p.blackout(target){Ok(())=>self.blackout=target,Err(e)=>self.status=e.to_string()}}else{self.blackout=target;}
      #[cfg(not(windows))]{self.blackout=target;}
     }
-    if stop_clicked||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
+    if stop_clicked||ctx.input(|i|i.key_pressed(egui::Key::F7)){self.project_requested=false;self.blackout=false;self.awaiting_frame=false;self.previous=None;self.transition_start=None;self.output_open=false;self.live=None;self.test=false;self.load_started=None; #[cfg(windows)] {self.ppt_live_capture=None;self.ppt_live_texture=None;self.player=None;self.ppt=None;self.capture=None;self.program_handle=None;self.capture_texture=None;self.pdf_job=None;self.pdf_path=None;self.pdf_count=0;} }
  }
  fn fit_controls(&mut self,ui:&mut egui::Ui){
-    let width=(ui.available_width().min(150.0)-4.0).max(40.0);
+    let width=ui.available_width().min(70.0).max(40.0);
     egui::ComboBox::from_id_salt("fit-mode").width(width).selected_text(match self.fit_mode{FitMode::Fit=>"Fit",FitMode::Fill=>"Fill",FitMode::Stretch=>"Stretch"}).show_ui(ui,|ui|{
      ui.selectable_value(&mut self.fit_mode,FitMode::Fit,"Fit");
      ui.selectable_value(&mut self.fit_mode,FitMode::Fill,"Fill");
@@ -177,17 +181,11 @@ impl Cast {
     }).response.on_hover_text("Tỷ lệ nội dung");
  }
  fn device_controls(&mut self,ui:&mut egui::Ui){
-  section_title(ui,"Màn hình đầu ra");
-  let picker_width=(ui.available_width().min(150.0)-4.0).max(40.0);
-  let label=self.monitors.get(self.monitor).filter(|m|!m.primary).map(|_|format!("Màn hình {}",self.monitor+1)).unwrap_or_else(||"Chưa kết nối".into());
+  let picker_width=ui.available_width().min(172.0).max(90.0);
+  let label=self.monitors.get(self.monitor).filter(|m|!m.primary).map(|m|m.label.as_str()).unwrap_or("Chưa kết nối máy chiếu");
   egui::ComboBox::from_id_salt("monitor").width(picker_width).selected_text(label).show_ui(ui,|ui|{
    for (i,m) in self.monitors.iter().enumerate().filter(|(_,m)|!m.primary){ui.selectable_value(&mut self.monitor,i,&m.label);}
-  });
-  if let Some(m)=self.monitors.get(self.monitor).filter(|m|!m.primary){
-   ui.label(egui::RichText::new(format!("{} × {}",m.w,m.h)).size(11.0).color(muted()));
-  }else{
-   ui.label(egui::RichText::new("Chưa có màn hình phụ").size(11.0).color(muted()));
-  }
+  }).response.on_hover_text("Màn hình đầu ra");
  }
  fn display_ratio(&self)->f32{
   self.monitors.get(self.monitor).filter(|m|!m.primary&&m.w>0&&m.h>0).map(|m|m.w as f32/m.h as f32).unwrap_or(if self.widescreen{16.0/9.0}else{4.0/3.0})
@@ -530,22 +528,31 @@ impl eframe::App for Cast {
    // Full-width black canvas; aspect-fit original content within a stable height.
    let available=ui.available_width();
    let preview_height=(ui.available_height()*0.26).clamp(40.0,220.0);
-   ui.horizontal(|ui|{
-    section_title(ui,"Xem trước");
-    let gap=ui.spacing().item_spacing.x;
-    let remaining=ui.available_width();
-    ui.add_space((remaining-3.0*34.0-3.0*gap).max(0.0));
-    self.projection_controls(ui,ctx);
-   });
+   // A deterministic compact header: split into two rows only on narrower windows.
+   if available>=430.0{
+    ui.horizontal(|ui|{
+     section_title(ui,"Xem trước");
+     ui.add_space((ui.available_width()-340.0).max(0.0));
+     self.device_controls(ui);
+     self.fit_controls(ui);
+     self.projection_controls(ui,ctx);
+    });
+   }else{
+    ui.horizontal(|ui|{
+     section_title(ui,"Xem trước");
+     ui.add_space((ui.available_width()-80.0).max(0.0));
+     self.projection_controls(ui,ctx);
+    });
+    ui.horizontal(|ui|{self.device_controls(ui);self.fit_controls(ui);});
+   }
    self.selected_preview_ui(ui,available,preview_height);
    ui.add_space(4.0);
    // Reserve a fixed bottom strip for running applications.
    let body_height=(ui.available_height()-if cfg!(windows){76.0}else{0.0}).max(1.0);
    let (body,_)=ui.allocate_exact_size(egui::vec2(available,body_height),egui::Sense::hover());
-   let (source_rect,control_rect)=scenario_columns(body);
    {
-   let mut child=ui.new_child(egui::UiBuilder::new().id_salt("scenario-sources").max_rect(source_rect).layout(egui::Layout::top_down(egui::Align::Min)));
-   child.set_clip_rect(ui.clip_rect().intersect(source_rect));
+   let mut child=ui.new_child(egui::UiBuilder::new().id_salt("scenario-sources").max_rect(body).layout(egui::Layout::top_down(egui::Align::Min)));
+   child.set_clip_rect(ui.clip_rect().intersect(body));
    let ui=&mut child;
    if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
     if ui.button("Mở website").clicked(){#[cfg(windows)] self.launch_website(&url);}
@@ -654,21 +661,6 @@ impl eframe::App for Cast {
      self.save();
     }
    }
-   }
-   ui.painter().line_segment([egui::pos2(control_rect.left()-4.0,body.top()),egui::pos2(control_rect.left()-4.0,body.bottom())],egui::Stroke::new(1.0_f32,rgb(0x3a3a3a)));
-   {
-    let mut child=ui.new_child(egui::UiBuilder::new().id_salt("scenario-controls").max_rect(control_rect).layout(egui::Layout::top_down(egui::Align::Min)));
-    child.set_clip_rect(ui.clip_rect().intersect(control_rect));
-    egui::ScrollArea::vertical().id_salt("control-scroll").max_height(control_rect.height()).auto_shrink([false,false]).show(&mut child,|ui|{
-     ui.vertical_centered(|ui|{
-      ui.spacing_mut().interact_size.y=34.0;
-      ui.spacing_mut().item_spacing.y=6.0;
-      self.device_controls(ui);
-      ui.separator();
-      section_title(ui,"Tỷ lệ nội dung");
-      self.fit_controls(ui);
-     });
-    });
    }
    #[cfg(windows)]{
     ui.separator();
@@ -946,16 +938,6 @@ fn program_rect(area:egui::Rect,ratio:f32)->egui::Rect{
  let width=area.width().max(0.0).min(area.height().max(0.0)*ratio);
  egui::Rect::from_center_size(area.center(),egui::vec2(width,width/ratio))
 }
-// Both lower scenario columns stay fixed for a given panel size.
-fn scenario_columns(area:egui::Rect)->(egui::Rect,egui::Rect){
- let gap=8.0;
- let width=(area.width()-gap).max(2.0);
- let control_width=(width*0.35).clamp(126.0,220.0).min(width*0.48);
- let source_width=(width-control_width).max(1.0);
- let sources=egui::Rect::from_min_size(area.min,egui::vec2(source_width,area.height()));
- let controls=egui::Rect::from_min_max(egui::pos2(sources.right()+gap,area.top()),area.max);
- (sources,controls)
-}
 // A pure geometry plan: no content-dependent measurement, no hysteresis.
 #[derive(Clone,Copy,Debug,PartialEq)]
 struct ConsoleLayout{
@@ -978,18 +960,6 @@ fn console_layout(workspace:egui::Vec2,ratio:f32)->ConsoleLayout{
 #[cfg(test)]
 mod program_layout_tests{
  use super::*;
- #[test]
- fn scenario_columns_fit_the_panel(){
-  for width in [286.0,420.0,652.0,850.0]{
-   let area=egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(width,400.0));
-   let (sources,controls)=scenario_columns(area);
-   assert_eq!(sources.left(),area.left());
-   assert_eq!(controls.right(),area.right());
-   assert!(sources.width()>controls.width());
-   assert!((controls.left()-sources.right()-8.0).abs()<0.01);
-   assert_eq!(sources.height(),controls.height());
-  }
- }
  #[test]
  fn layout_is_stable_for_same_display_and_workspace(){
   let viewport=egui::vec2(1536.0,864.0);
