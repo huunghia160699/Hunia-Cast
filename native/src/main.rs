@@ -525,11 +525,29 @@ impl eframe::App for Cast {
   let layout=console_layout(workspace.size(),display_ratio);
   let sources_width=layout.sources_width;
   egui::SidePanel::left("sources").exact_width(sources_width).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
+   // Full-width black canvas; aspect-fit original content within a stable height.
+   let available=ui.available_width();
+   let preview_height=(ui.available_height()*0.26).clamp(40.0,220.0);
+   self.selected_preview_ui(ui,available,preview_height);
+   ui.add_space(4.0);
+   // Reserve a fixed bottom strip for running applications.
+   let body_height=(ui.available_height()-if cfg!(windows){76.0}else{0.0}).max(1.0);
+   let (body,_)=ui.allocate_exact_size(egui::vec2(available,body_height),egui::Sense::hover());
+   let (source_rect,control_rect)=scenario_columns(body);
+   {
+   let mut child=ui.new_child(egui::UiBuilder::new().id_salt("scenario-sources").max_rect(source_rect).layout(egui::Layout::top_down(egui::Align::Min)));
+   child.set_clip_rect(ui.clip_rect().intersect(source_rect));
+   let ui=&mut child;
+   if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
+    if ui.button("Mở website").clicked(){#[cfg(windows)] self.launch_website(&url);}
+   }
+   search_field(ui,&mut self.query);
    ui.horizontal(|ui|{
-    section_title(ui,"Kịch bản sự kiện");
-    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{
-     if ui.button("+").on_hover_text("Thêm tệp").clicked(){if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
-     ui.menu_button("…",|ui|{
+    ui.add(egui::Label::new(egui::RichText::new("Tệp trình chiếu").size(11.0).color(muted())).sense(egui::Sense::click()))
+     .on_hover_text("Nhấp chuột phải để quản lý kịch bản, thư viện hoặc thêm website")
+     .context_menu(|ui|{
+      if ui.button("Thêm tệp").clicked(){ui.close_menu();if let Some(paths)=rfd::FileDialog::new().pick_files(){self.add(paths);}}
+      ui.separator();
    let mut target=self.book.active;
    egui::ComboBox::from_id_salt("scenario-book").selected_text(&self.book.entries[self.book.active].name).show_ui(ui,|ui|{
     for (i,s) in self.book.entries.iter().enumerate(){ui.selectable_value(&mut target,i,&s.name);}
@@ -557,27 +575,6 @@ impl eframe::App for Cast {
       if ui.button("Thêm URL").clicked(){self.add_website();ui.close_menu();}
       #[cfg(windows)] ui.checkbox(&mut self.interactive_preview,"Tương tác xem trước (thử nghiệm)");
      });
-    });
-   });
-   // Full-width black canvas; aspect-fit original content within a stable height.
-   let available=ui.available_width();
-   let preview_height=(ui.available_height()*0.26).clamp(40.0,220.0);
-   self.selected_preview_ui(ui,available,preview_height);
-   ui.add_space(4.0);
-   // Reserve a fixed bottom strip for running applications.
-   let body_height=(ui.available_height()-if cfg!(windows){76.0}else{0.0}).max(1.0);
-   let (body,_)=ui.allocate_exact_size(egui::vec2(available,body_height),egui::Sense::hover());
-   let (source_rect,control_rect)=scenario_columns(body);
-   {
-   let mut child=ui.new_child(egui::UiBuilder::new().id_salt("scenario-sources").max_rect(source_rect).layout(egui::Layout::top_down(egui::Align::Min)));
-   child.set_clip_rect(ui.clip_rect().intersect(source_rect));
-   let ui=&mut child;
-   if let Some(url)=self.selected.and_then(|i|self.files.get(i)).map(|c|c.path.to_string_lossy().into_owned()).filter(|s|valid_website(s)){
-    if ui.button("Mở website").clicked(){#[cfg(windows)] self.launch_website(&url);}
-   }
-   search_field(ui,&mut self.query);
-   ui.horizontal(|ui|{
-    ui.label(egui::RichText::new("Tệp trình chiếu").size(11.0).color(muted()));
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center),|ui|{ui.label(egui::RichText::new(self.files.len().to_string()).size(11.0).color(muted()));});
    });
    let mut action:Option<(usize,u8)>=None;
