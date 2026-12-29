@@ -528,22 +528,31 @@ impl eframe::App for Cast {
    // Full-width black canvas; aspect-fit original content within a stable height.
    let available=ui.available_width();
    let preview_height=(ui.available_height()*0.26).clamp(40.0,220.0);
-   // A deterministic compact header: split into two rows only on narrower windows.
-   if available>=430.0{
+   // One aligned header: immediate actions beside preview, output settings at right.
+   // At small widths, keep a deterministic second row rather than wrapping mid-control.
+   if available>=420.0{
     ui.horizontal(|ui|{
+     ui.spacing_mut().interact_size.y=28.0;
+     ui.spacing_mut().item_spacing.x=5.0;
      section_title(ui,"Xem trước");
-     ui.add_space((ui.available_width()-340.0).max(0.0));
+     ui.add_space(6.0);
+     self.projection_controls(ui,ctx);
+     ui.add_space((ui.available_width()-254.0).max(0.0));
      self.device_controls(ui);
      self.fit_controls(ui);
-     self.projection_controls(ui,ctx);
     });
    }else{
     ui.horizontal(|ui|{
+     ui.spacing_mut().interact_size.y=28.0;
      section_title(ui,"Xem trước");
-     ui.add_space((ui.available_width()-80.0).max(0.0));
+     ui.add_space(6.0);
      self.projection_controls(ui,ctx);
     });
-    ui.horizontal(|ui|{self.device_controls(ui);self.fit_controls(ui);});
+    ui.horizontal(|ui|{
+     ui.spacing_mut().interact_size.y=28.0;
+     self.device_controls(ui);
+     self.fit_controls(ui);
+    });
    }
    self.selected_preview_ui(ui,available,preview_height);
    ui.add_space(4.0);
@@ -901,12 +910,12 @@ fn rgb(n:u32)->egui::Color32{egui::Color32::from_rgb((n>>16) as u8,(n>>8) as u8,
 fn muted()->egui::Color32{rgb(0xa4a4a4)}
 // Draw native vector symbols rather than relying on icon fonts.
 fn projection_icon(ui:&mut egui::Ui,enabled:bool,kind:u8,selected:bool)->egui::Response{
- let fill=match kind{0=>rgb(0x236da8),1 if selected=>rgb(0x735023),2=>rgb(0x392b2b),_=>rgb(0x303030)};
- let edge=match kind{0=>rgb(0x4389bf),1 if selected=>rgb(0xc68b43),2=>rgb(0x744747),_=>rgb(0x484848)};
- let response=ui.add_enabled(enabled,egui::Button::new("").min_size(egui::vec2(34.0,30.0)).fill(fill).stroke(egui::Stroke::new(1.0_f32,edge)));
+ let fill=match kind{0=>rgb(0x293d4d),1 if selected=>rgb(0x735023),2=>rgb(0x392b2b),_=>rgb(0x303030)};
+ let edge=match kind{0=>rgb(0x477494),1 if selected=>rgb(0xc68b43),2=>rgb(0x744747),_=>rgb(0x484848)};
+ let response=ui.add_enabled(enabled,egui::Button::new("").min_size(egui::vec2(30.0,28.0)).fill(fill).stroke(egui::Stroke::new(1.0_f32,edge)));
  let p=ui.painter();
  let c=response.rect.center();
- let ink=if !enabled{rgb(0x767676)}else if kind==2{rgb(0xeeb6b6)}else{rgb(0xf1f1f1)};
+ let ink=if !enabled{rgb(0x767676)}else if kind==2{rgb(0xeeb6b6)}else if kind==0{rgb(0x9bd0f5)}else{rgb(0xe1e1e1)};
  match kind{
   0=>{let _=p.add(egui::Shape::convex_polygon(vec![c+egui::vec2(-5.0,-7.0),c+egui::vec2(7.0,0.0),c+egui::vec2(-5.0,7.0)],ink,egui::Stroke::NONE));}
   1=>{
