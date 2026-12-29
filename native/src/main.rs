@@ -95,6 +95,7 @@ impl Cast {
  fn selected_preview_ui(&mut self,ui:&mut egui::Ui,w:f32,height:f32){
    let (area,response) = ui.allocate_exact_size(egui::vec2(w,height),if self.interactive_preview{egui::Sense::click()}else{egui::Sense::hover()});
    ui.painter().rect_filled(area,2.0,egui::Color32::BLACK);
+   #[cfg(windows)] if self.capture.is_some(){ui.painter().text(area.center(),egui::Align2::CENTER_CENTER,"Đang chiếu ứng dụng",egui::FontId::proportional(12.0),muted());return;}
    let mut selected_preview=self.preview.as_ref();
    #[cfg(windows)] if self.selected_window.is_some(){selected_preview=if self.capture.is_some()&&self.program_handle==self.selected_window{self.capture_texture.as_ref()}else{self.window_preview_texture.as_ref()};}
    if let Some(t) = selected_preview {
@@ -497,7 +498,7 @@ impl eframe::App for Cast {
    if let Some(result)=job.poll(){self.preview_ppt=None;if let Some(image)=result{self.preview=Some(ctx.load_texture("ppt-preview",image,egui::TextureOptions::LINEAR));}}
   }
   #[cfg(windows)] {
-   let desired=if self.capture.is_some()&&self.program_handle==self.selected_window{None}else{self.selected_window};
+   let desired=if self.capture.is_some(){None}else{self.selected_window};
    if self.preview_handle!=desired{
 
     self.preview_handle=desired;self.preview_capture=None;self.window_preview_texture=None;
@@ -885,6 +886,11 @@ impl eframe::App for Cast {
    let rect=program_rect(area,display_ratio);
    // Only allocate and paint the actual projector rectangle; no side gutters.
    ui.allocate_rect(rect,egui::Sense::hover());
+   #[cfg(windows)] if self.capture.is_some(){
+    ui.painter().rect_filled(rect,0.0,egui::Color32::BLACK);
+    ui.painter().text(rect.center(),egui::Align2::CENTER_CENTER,if self.blackout{"Màn hình đen"}else if self.awaiting_frame{"Đang kết nối ứng dụng…"}else{"Đang trình chiếu ứng dụng"},egui::FontId::proportional(16.0),muted());
+    return;
+   }
    let program=self.live.as_ref();
    #[cfg(windows)] let program=if self.ppt.is_some(){self.ppt_live_texture.as_ref()}else{program};
    paint_output(ui,rect,program,self.blackout,self.test,self.fit_mode,self.orientation);paint_transition(ui,rect,self.previous.as_ref(),self.transition_start,self.transition,self.fit_mode,self.blackout||self.test,self.transition_ms,self.orientation);
