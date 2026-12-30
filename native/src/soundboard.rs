@@ -22,7 +22,8 @@ pub struct Soundboard {
     loop_music:bool,
     duck:bool,
     #[serde(skip)] drag_tag:Option<usize>,
-    #[serde(skip)] active_tag:Option<usize>,
+    #[serde(skip)] active_music:Option<PathBuf>,
+    #[serde(skip)] active_effect:Option<PathBuf>,
 }
 
 impl Default for Soundboard {
@@ -32,7 +33,7 @@ impl Default for Soundboard {
                 .into_iter().enumerate().map(|(i, name)| Tag {
                     name: name.into(), path: None, background: i == 3 || i == 4,
                 }).collect(),
-            master: 1.0, music: 0.7, effects: 1.0, video: 1.0, muted:[false;4],loop_music:false,duck:false,drag_tag:None,active_tag:None,
+            master: 1.0, music: 0.7, effects: 1.0, video: 1.0, muted:[false;4],loop_music:false,duck:false,drag_tag:None,active_music:None,active_effect:None,
         }
     }
 }
@@ -105,18 +106,25 @@ impl Soundboard {
 
     fn play(&mut self, index: usize, audio: &mut Option<Audio>, status: &mut String) {
         let Some(tag) = self.tags.get(index) else { return; };
-        let Some(path) = &tag.path else { return; };
+        let Some(path) = tag.path.clone() else { *status="Chưa gán tệp âm thanh".into(); return; };
+        let name=tag.name.clone();
+        let background=tag.background;
+        if !path.is_file(){*status=format!("Lỗi âm thanh: tệp của {name} không còn tồn tại");return;}
+        let gain=self.gain(0,self.master)*if background{self.gain(2,self.music)}else{self.gain(3,self.effects)};
         if audio.is_none() {
             match Audio::new() {
                 Ok(engine) => *audio = Some(engine),
-                Err(e) => { *status = format!("Không mở được thiết bị âm thanh: {e}"); return; }
+                Err(e) => { *status = format!("Lỗi âm thanh: không mở được thiết bị: {e}"); return; }
             }
         }
         if let Some(engine) = audio {
             self.apply(engine);
-            match engine.play(path, !tag.background) {
-                Ok(()) => {self.active_tag=Some(index);*status = format!("Đã phát: {}", tag.name);},
-                Err(e) => *status = format!("Không phát được {}: {e}", tag.name),
+            match engine.play(&path, !background) {
+                Ok(()) => {
+                    if background{self.active_music=Some(path);}else{self.active_effect=Some(path);}
+                    *status=if gain<=0.0{format!("Đang phát: {name} · Kênh đang tắt tiếng hoặc âm lượng bằng 0")}else{format!("Đang phát: {name}")};
+                },
+                Err(e) => *status = format!("Lỗi âm thanh: không phát được {name}: {e}"),
             }
         }
     }
@@ -159,33 +167,38 @@ impl Soundboard {
                 });
             });
         };
-        let playing_tags=audio.as_ref().is_some_and(|engine|engine.has_effect()||engine.music_transport().is_some_and(|state|state.0));
+        let music_playing=audio.as_ref().and_then(|engine|engine.music_transport()).is_some_and(|state|state.0);
+        let effect_playing=audio.as_ref().is_some_and(|engine|engine.has_effect());
         let tags=|ui:&mut egui::Ui,this:&mut Self,action:&mut Option<Action>,changed:&mut bool|{
                 crate::section_title(ui,"Âm thanh nhanh");
                 let mut reorder=None;
                 let width=ui.available_width();
                 let columns=((width+5.0)/116.0).floor().clamp(2.0,6.0);
                 let tile_width=((width-5.0*(columns-1.0)-10.0)/columns).clamp(70.0,150.0);
-                egui::ScrollArea::vertical().id_salt("soundboard-tags")
+                egui::ScrollArea::vertical().id_salt("soundboard-tags").drag_to_scroll(false)
                     .max_height(if inline_transport{88.0}else{66.0}).auto_shrink([false,false]).show(ui,|ui|{
                     ui.spacing_mut().item_spacing=egui::vec2(5.0,5.0);
                     ui.horizontal_wrapped(|ui|{
                         for (i, tag) in this.tags.iter_mut().enumerate() {
                             let assigned = tag.path.is_some();
                             let missing = tag.path.as_ref().is_some_and(|p| !p.is_file());
-                            let label = format!("{} {}{}", if assigned { "▶" } else { "+" }, tag.name, if missing { " (!)" } else { "" });
+                            let active=assigned&&((music_playing&&tag.path==this.active_music)||(effect_playing&&tag.path==this.active_effect));
+                            let label = format!("{} {}{}", if active { "♪" } else if assigned { "▶" } else { "+" }, tag.name, if missing { " (!)" } else { "" });
                             let hint = format!("{} · {}{}", if tag.background { "Nhạc nền" } else { "Hiệu ứng" },
                                 tag.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy()).unwrap_or_else(|| "Chưa gán tệp".into()),
                                 if i < 9 { format!(" · Ctrl+{}", i+1) } else { String::new() });
-                            let active=this.active_tag==Some(i)&&playing_tags;
                             let fill=if active{crate::rgb(0x285c42)}else if assigned{crate::rgb(0x303a43)}else{crate::rgb(0x292929)};
                             let edge=if active{crate::rgb(0x5eac82)}else if assigned{crate::rgb(0x485b6c)}else{crate::rgb(0x414141)};
                             let text=egui::RichText::new(crate::short_label(&label,((tile_width-12.0)/6.4) as usize)).color(if assigned{crate::rgb(0xe7e7e7)}else{crate::rgb(0xbababa)});
-                            let response=ui.add_sized([tile_width,28.0],egui::Button::new(text).fill(fill).stroke(egui::Stroke::new(1.0_f32,edge)).sense(egui::Sense::click_and_drag())).on_hover_text(hint);
+                            // Normal presses are click-only; Shift+drag is reserved for reordering.
+                            let reorder_drag=ui.input(|input|input.modifiers.shift)||this.drag_tag.is_some();
+                            let sense=if reorder_drag{egui::Sense::drag()}else{egui::Sense::click()};
+                            let response=ui.add_sized([tile_width,28.0],egui::Button::new(text).fill(fill).stroke(egui::Stroke::new(1.0_f32,edge)).sense(sense)).on_hover_text(hint);
                             if response.clicked(){*action=Some(if assigned&&!missing{Action::Play(i)}else{Action::Assign(i)});}
                             if response.drag_started(){this.drag_tag=Some(i);}
                             if ui.input(|input|input.pointer.any_released()&&input.pointer.interact_pos().is_some_and(|p|response.rect.contains(p))){if let Some(from)=this.drag_tag{reorder=Some((from,i));}}
                             response.context_menu(|ui|{
+                                if ui.add_enabled(assigned&&!missing,egui::Button::new("▶ Phát")).clicked(){*action=Some(Action::Play(i));ui.close_menu();}
                                 ui.label("Tên");
                                 *changed|=ui.text_edit_singleline(&mut tag.name).changed();
                                 *changed|=ui.checkbox(&mut tag.background,"Kênh nhạc nền").changed();
@@ -199,7 +212,7 @@ impl Soundboard {
                         }
                     });
                 });
-                if let Some((from,to))=reorder{if from!=to&&from<this.tags.len()&&to<this.tags.len(){let tag=this.tags.remove(from);this.tags.insert(to,tag);this.active_tag=None;*changed=true;}}
+                if let Some((from,to))=reorder{if from!=to&&from<this.tags.len()&&to<this.tags.len(){let tag=this.tags.remove(from);this.tags.insert(to,tag);*changed=true;}}
                 if ui.input(|input|input.pointer.any_released()){this.drag_tag=None;}
 
         };
@@ -249,7 +262,8 @@ impl Soundboard {
                 });
             });
         });
-        if let Some(engine) = audio.as_mut() { self.apply(engine); engine.tick_ui(ui.ctx()); }
+        // Process clicks before scheduling playback frames (including the very first play).
+        let acted=action.is_some();
         match action {
             Some(Action::Play(i)) => self.play(i, audio, status),
             Some(Action::Assign(i)) => {
@@ -261,13 +275,15 @@ impl Soundboard {
                 }
             }
             Some(Action::Clear(i)) => { self.tags[i].path = None; changed = true; }
-            Some(Action::Delete(i)) => { self.tags.remove(i); self.active_tag=None;changed = true; }
+            Some(Action::Delete(i)) => { self.tags.remove(i); changed = true; }
             Some(Action::Add) => {
                 self.tags.push(Tag { name: format!("Âm thanh {}", self.tags.len()+1), path: None, background: false });
                 changed = true;
             }
             None => {}
         }
+        if let Some(engine) = audio.as_mut() { self.apply(engine); engine.tick_ui(ui.ctx()); }
+        if acted { ui.ctx().request_repaint(); }
         if changed { self.save(status); }
     }
 }
