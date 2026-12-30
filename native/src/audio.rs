@@ -31,14 +31,18 @@ impl Audio {
  pub fn play(&mut self,path:&Path,quick:bool)->Result<(),String>{
   let source=Decoder::new(BufReader::new(File::open(path).map_err(|e|e.to_string())?)).map_err(|e|e.to_string())?;
   let sink=Sink::try_new(&self.handle).map_err(|e|e.to_string())?;
-  if quick{sink.set_volume(self.master*self.effects);sink.append(source);self.quick=Some(sink);}
+  if quick{sink.set_volume(self.master*self.effects);sink.append(source);sink.play();self.quick=Some(sink);}
   else{
-   sink.set_volume(0.0);
+   // A new track without an outgoing track must be audible immediately.
+   let crossfade=self.background.as_ref().is_some_and(|t|!t.sink.is_paused()&&!t.sink.empty());
+   let gain=if crossfade{0.0}else{1.0};
+   sink.set_volume(self.master*self.music*self.duck_gain*gain);
    let duration=source.total_duration();
    let looping=self.loop_music;
    if self.loop_music{sink.append(source.repeat_infinite());}else{sink.append(source);}
    self.outgoing=self.background.take().filter(|t|!t.sink.is_paused()&&!t.sink.empty());
-   self.background=Some(Track{sink,gain:0.0,duration,looping});
+   sink.play();
+   self.background=Some(Track{sink,gain,duration,looping});
    self.tick=Instant::now();
   }
   Ok(())
