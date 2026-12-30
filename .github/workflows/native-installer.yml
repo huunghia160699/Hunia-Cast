@@ -13,6 +13,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: native
+      - name: Generate dependency lockfile
+        working-directory: native
+        run: cargo generate-lockfile
       - name: Test
         working-directory: native
         run: cargo test --locked
@@ -36,8 +39,7 @@ jobs:
           UninstPage instfiles
           Section
             SetOutPath "$INSTDIR"
-            File "native\target\release\hunia-cast-native.exe"
-            Rename "$INSTDIR\hunia-cast-native.exe" "$INSTDIR\HuniaCast.exe"
+            File /oname=HuniaCast.exe "native\target\release\hunia-cast-native.exe"
             CreateDirectory "$SMPROGRAMS\Hunia Cast"
             CreateShortcut "$SMPROGRAMS\Hunia Cast\Hunia Cast.lnk" "$INSTDIR\HuniaCast.exe"
             WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -60,5 +62,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: HuniaCast-native-windows-x64
-          path: dist/*
+          path: |
+            dist/*
+            native/Cargo.lock
           if-no-files-found: error
