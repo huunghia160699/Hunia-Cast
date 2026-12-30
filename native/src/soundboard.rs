@@ -24,6 +24,7 @@ pub struct Soundboard {
     #[serde(skip)] drag_tag:Option<usize>,
     #[serde(skip)] active_music:Option<PathBuf>,
     #[serde(skip)] active_effect:Option<PathBuf>,
+    #[serde(skip)] last_quick:bool,
 }
 
 impl Default for Soundboard {
@@ -33,7 +34,7 @@ impl Default for Soundboard {
                 .into_iter().enumerate().map(|(i, name)| Tag {
                     name: name.into(), path: None, background: i == 3 || i == 4,
                 }).collect(),
-            master: 1.0, music: 0.7, effects: 1.0, video: 1.0, muted:[false;4],loop_music:false,duck:false,drag_tag:None,active_music:None,active_effect:None,
+            master: 1.0, music: 0.7, effects: 1.0, video: 1.0, muted:[false;4],loop_music:false,duck:false,drag_tag:None,active_music:None,active_effect:None,last_quick:false,
         }
     }
 }
@@ -69,7 +70,7 @@ fn import_audio(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "Không còn tên tệp khả dụng"))
 }
 
-enum Action { Play(usize), Assign(usize), Clear(usize), Delete(usize), Add }
+enum Action { Play(usize), Assign(usize), Clear(usize), Delete(usize), Add, OpenMusic }
 
 impl Soundboard {
     pub fn video_gain(&self)->f32 { self.gain(0,self.master)*self.gain(1,self.video) }
@@ -122,6 +123,7 @@ impl Soundboard {
             match engine.play(&path, !background) {
                 Ok(()) => {
                     if background{self.active_music=Some(path);}else{self.active_effect=Some(path);}
+                    self.last_quick=!background;
                     *status=if gain<=0.0{format!("Đang phát: {name} · Kênh đang tắt tiếng hoặc âm lượng bằng 0")}else{format!("Đang phát: {name}")};
                 },
                 Err(e) => *status = format!("Lỗi âm thanh: không phát được {name}: {e}"),
@@ -147,20 +149,39 @@ impl Soundboard {
         let mixer_width=(total*0.28).clamp(224.0,300.0).min(total*0.43);
         let board_width=(total-mixer_width-16.0).max(1.0);
         let inline_transport=board_width>=680.0;
-        let transport=|ui:&mut egui::Ui,this:&mut Self,audio:&mut Option<Audio>,status:&mut String,changed:&mut bool|{
+        let transport=|ui:&mut egui::Ui,this:&mut Self,audio:&mut Option<Audio>,status:&mut String,changed:&mut bool,action:&mut Option<Action>|{
             ui.horizontal(|ui|{
                 ui.add_sized([42.0,26.0],egui::Label::new("Nhạc"));
-                let state=audio.as_ref().and_then(|engine|engine.music_transport());
+                // Follow the last triggered channel; if it ended, use the other active channel.
+                let quick=this.last_quick;
+                let quick=match audio.as_ref(){
+                    Some(engine) if engine.transport(quick).is_none()&&engine.transport(!quick).is_some()=>!quick,
+                    _=>quick,
+                };
+                let state=audio.as_ref().and_then(|engine|engine.transport(quick));
                 let (playing,mut pos,duration,seekable)=state.unwrap_or((false,0.0,0.0,false));
-                if ui.add_enabled(state.is_some(),egui::Button::new(if playing{"Ⅱ"}else{"▶"}).min_size(egui::vec2(24.0,26.0))).on_hover_text("Phát / Tạm dừng nhạc nền").clicked(){if let Some(engine)=audio.as_mut(){engine.toggle_music();}}
-                if ui.add_enabled(state.is_some(),egui::Button::new("■").min_size(egui::vec2(24.0,26.0))).on_hover_text("Dừng nhạc nền").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(false);}}
+                let current_path=if quick{this.active_effect.as_ref()}else{this.active_music.as_ref()};
+                let current_index=current_path.and_then(|path|this.tags.iter().position(|tag|tag.path.as_ref()==Some(path)&&tag.background!=quick));
+                let hint=current_index.map(|i|format!("Phát / Tạm dừng: {}",this.tags[i].name)).unwrap_or_else(||"Phát / chọn tệp nhạc".into());
+                if ui.add_sized([24.0,26.0],egui::Button::new(if playing{"Ⅱ"}else{"▶"})).on_hover_text(hint).clicked(){
+                    if state.is_some(){
+                        if let Some(engine)=audio.as_ref(){if quick{engine.toggle(true);}else{engine.toggle_music();}}
+                        *status=if playing{"Đã tạm dừng âm thanh".into()}else{"Tiếp tục phát âm thanh".into()};
+                    }else if let Some(i)=current_index{*action=Some(Action::Play(i));}
+                    else{*action=Some(Action::OpenMusic);}
+                    ui.ctx().request_repaint();
+                }
+                if ui.add_enabled(state.is_some(),egui::Button::new("■").min_size(egui::vec2(24.0,26.0))).on_hover_text("Dừng âm thanh đang điều khiển").clicked(){
+                    if let Some(engine)=audio.as_mut(){engine.stop(quick);}
+                    *status="Đã dừng âm thanh".into();ui.ctx().request_repaint();
+                }
                 ui.add_sized([78.0,26.0],egui::Label::new(egui::RichText::new(crate::transport_time(pos as f64,duration as f64)).size(11.0).color(crate::muted())));
                 ui.spacing_mut().slider_width=(ui.available_width()-72.0).clamp(34.0,170.0);
                 let response=ui.add_enabled(seekable,egui::Slider::new(&mut pos,0.0..=duration.max(1.0)).show_value(false));
                 if response.drag_stopped()||(response.changed()&&!response.dragged()){
-                    if let Some(engine)=audio.as_ref(){if let Err(e)=engine.seek_music(pos){*status=format!("Không thể tua nhạc: {e}");}}
+                    if let Some(engine)=audio.as_ref(){let result=if quick{engine.seek(true,pos)}else{engine.seek_music(pos)};if let Err(e)=result{*status=format!("Không thể tua nhạc: {e}");}}
                 }
-                if ui.add_enabled(audio.as_ref().is_some_and(|engine|engine.has_effect()),egui::Button::new("FX").min_size(egui::vec2(24.0,26.0))).on_hover_text("Dừng hiệu ứng").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(true);}}
+                if ui.add_enabled(audio.as_ref().is_some_and(|engine|engine.has_effect()),egui::Button::new("FX").min_size(egui::vec2(24.0,26.0))).on_hover_text("Dừng hiệu ứng").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(true);}*status="Đã dừng hiệu ứng".into();ui.ctx().request_repaint();}
                 ui.menu_button("…",|ui|{
                     *changed|=ui.checkbox(&mut this.loop_music,"Lặp nhạc nền").on_hover_text("Áp dụng khi bắt đầu phát nhạc").changed();
                     *changed|=ui.checkbox(&mut this.duck,"Giảm nhạc khi phát hiệu ứng").changed();
@@ -168,7 +189,7 @@ impl Soundboard {
             });
         };
         let music_playing=audio.as_ref().and_then(|engine|engine.music_transport()).is_some_and(|state|state.0);
-        let effect_playing=audio.as_ref().is_some_and(|engine|engine.has_effect());
+        let effect_playing=audio.as_ref().and_then(|engine|engine.transport(true)).is_some_and(|state|state.0);
         let tags=|ui:&mut egui::Ui,this:&mut Self,action:&mut Option<Action>,changed:&mut bool|{
                 crate::section_title(ui,"Âm thanh nhanh");
                 let mut reorder=None;
@@ -226,12 +247,12 @@ impl Soundboard {
                             ui.set_width(half);video_transport(ui);
                         });
                         ui.allocate_ui_with_layout(egui::vec2(half,0.0),egui::Layout::top_down(egui::Align::Min),|ui|{
-                            ui.set_width(half);transport(ui,self,audio,status,&mut changed);
+                            ui.set_width(half);transport(ui,self,audio,status,&mut changed,&mut action);
                         });
                     });
                 } else {
                     video_transport(ui);
-                    transport(ui,self,audio,status,&mut changed);
+                    transport(ui,self,audio,status,&mut changed,&mut action);
                 }
                 ui.add_space(3.0);
                 ui.separator();
@@ -266,6 +287,19 @@ impl Soundboard {
         let acted=action.is_some();
         match action {
             Some(Action::Play(i)) => self.play(i, audio, status),
+            Some(Action::OpenMusic) => {
+                if let Some(path)=rfd::FileDialog::new().add_filter("Âm thanh", &["mp3","wav","ogg","flac"]).pick_file(){
+                    let name=path.file_stem().map(|s|s.to_string_lossy().into_owned()).unwrap_or_else(||"Nhạc".into());
+                    match import_audio(&path){
+                        Ok(path)=>{
+                            self.tags.push(Tag{name,path:Some(path),background:true});
+                            changed=true;
+                            self.play(self.tags.len()-1,audio,status);
+                        }
+                        Err(e)=>*status=format!("Lỗi âm thanh: không sao chép được tệp: {e}"),
+                    }
+                }
+            }
             Some(Action::Assign(i)) => {
                 if let Some(path) = rfd::FileDialog::new().add_filter("Âm thanh", &["mp3","wav","ogg","flac"]).pick_file() {
                     match import_audio(&path) {
