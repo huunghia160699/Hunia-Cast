@@ -1,0 +1,64 @@
+name: Native Windows Installer
+on:
+  push:
+    branches: [rust-native]
+    paths: ['.github/workflows/native-installer.yml']
+  workflow_dispatch:
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native
+      - name: Test
+        working-directory: native
+        run: cargo test --locked
+      - name: Build
+        working-directory: native
+        run: cargo build --release --locked
+      - name: Package NSIS
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          New-Item -ItemType Directory -Force dist
+          @'
+          Unicode true
+          Name "Hunia Cast"
+          OutFile "dist\HuniaCast-0.2.0-alpha.1-x64-setup.exe"
+          InstallDir "$LOCALAPPDATA\Programs\Hunia Cast"
+          RequestExecutionLevel user
+          Page directory
+          Page instfiles
+          UninstPage uninstConfirm
+          UninstPage instfiles
+          Section
+            SetOutPath "$INSTDIR"
+            File "native\target\release\hunia-cast-native.exe"
+            Rename "$INSTDIR\hunia-cast-native.exe" "$INSTDIR\HuniaCast.exe"
+            CreateDirectory "$SMPROGRAMS\Hunia Cast"
+            CreateShortcut "$SMPROGRAMS\Hunia Cast\Hunia Cast.lnk" "$INSTDIR\HuniaCast.exe"
+            WriteUninstaller "$INSTDIR\Uninstall.exe"
+            WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuniaCastNative" "DisplayName" "Hunia Cast"
+            WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuniaCastNative" "DisplayVersion" "0.2.0-alpha.1"
+            WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuniaCastNative" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+          SectionEnd
+          Section "Uninstall"
+            Delete "$INSTDIR\HuniaCast.exe"
+            Delete "$INSTDIR\Uninstall.exe"
+            Delete "$SMPROGRAMS\Hunia Cast\Hunia Cast.lnk"
+            RMDir "$SMPROGRAMS\Hunia Cast"
+            RMDir "$INSTDIR"
+            DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\HuniaCastNative"
+          SectionEnd
+          '@ | Set-Content -Encoding UTF8 installer.nsi
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" installer.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-FileHash dist\*.exe -Algorithm SHA256 | Format-List | Out-File dist\SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HuniaCast-native-windows-x64
+          path: dist/*
+          if-no-files-found: error
