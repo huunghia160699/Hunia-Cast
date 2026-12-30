@@ -804,7 +804,7 @@ impl eframe::App for Cast {
   });
   // Fixed-height bands keep the program geometry stable during playback.
   egui::TopBottomPanel::bottom("mixer").exact_height(layout.mixer_height).resizable(false).frame(console_frame(0x252525)).show(ctx,|ui|{
-   egui::ScrollArea::vertical().id_salt("fixed-playback-band").max_height((layout.mixer_height-16.0).max(1.0)).auto_shrink([false,false]).show(ui,|ui|{
+   egui::ScrollArea::vertical().id_salt("fixed-playback-band").drag_to_scroll(false).max_height((layout.mixer_height-16.0).max(1.0)).auto_shrink([false,false]).show(ui,|ui|{
    #[cfg(windows)] let player=&mut self.player;
    self.soundboard.show(ui,&mut self.audio,&mut self.status,|ui|{
     ui.horizontal(|ui|{
@@ -812,11 +812,10 @@ impl eframe::App for Cast {
      #[cfg(windows)] if let Some(p)=player{
       if ui.add_sized([24.0,26.0],egui::Button::new(if p.ended||p.paused{"▶"}else{"Ⅱ"})).on_hover_text("Phát / Tạm dừng").clicked(){p.toggle();}
       if ui.add_sized([24.0,26.0],egui::Button::new("↤")).on_hover_text("Về đầu").clicked(){p.replay();}
-      let mut pos=p.position;let duration=p.duration.max(0.0);
+      let pos=p.position;let duration=p.duration.max(0.0);
       ui.add_sized([78.0,26.0],egui::Label::new(egui::RichText::new(transport_time(pos,duration)).size(11.0).color(muted())));
       ui.spacing_mut().slider_width=(ui.available_width()-32.0).clamp(28.0,150.0);
-      let response=ui.add_enabled(duration>0.0,egui::Slider::new(&mut pos,0.0..=duration.max(1.0)).show_value(false));
-      if response.drag_stopped()||(response.changed()&&!response.dragged()){p.seek_to(pos);}
+      if let Some(target)=seek_slider(ui,"video-progress",pos,duration,duration>0.0){p.seek_to(target);ctx.request_repaint();}
       let mut looping=p.looping;
       if ui.selectable_label(looping,"↻").on_hover_text("Lặp video").clicked(){looping=!looping;p.set_loop(looping);}
       return;
@@ -1132,6 +1131,20 @@ mod program_layout_tests{
  }
 }
 // A lightweight, whole-area click/drop target without a bulky button surface.
+// Keep the user's scrub position between frames; commit only on release or click.
+fn seek_slider(ui:&mut egui::Ui,salt:impl std::hash::Hash,position:f64,duration:f64,enabled:bool)->Option<f64>{
+ let id=ui.make_persistent_id(salt);
+ let valid=enabled&&duration.is_finite()&&duration>0.0;
+ let mut value=ui.ctx().data_mut(|d|d.get_temp::<f64>(id)).unwrap_or(position);
+ if !valid{value=position;ui.ctx().data_mut(|d|{d.remove::<f64>(id);});}
+ let end=if duration.is_finite()&&duration>0.0{duration}else{1.0};
+ value=value.clamp(0.0,end);
+ let response=ui.add_enabled(valid,egui::Slider::new(&mut value,0.0..=end).show_value(false).trailing_fill(true))
+  .on_hover_text(if valid{"Kéo hoặc bấm để tua"}else{"Chưa xác định thời lượng hoặc nguồn không hỗ trợ tua"});
+ if response.dragged(){ui.ctx().data_mut(|d|d.insert_temp(id,value));return None;}
+ ui.ctx().data_mut(|d|{d.remove::<f64>(id);});
+ if valid&&(response.drag_stopped()||response.changed()){Some(value)}else{None}
+}
 fn transport_time(position:f64,duration:f64)->String{
  let pos=position.max(0.0) as u64;let total=duration.max(0.0) as u64;
  format!("{:02}:{:02} / {:02}:{:02}",pos/60,pos%60,total/60,total%60)
