@@ -159,7 +159,7 @@ impl Soundboard {
                     _=>quick,
                 };
                 let state=audio.as_ref().and_then(|engine|engine.transport(quick));
-                let (playing,mut pos,duration,seekable)=state.unwrap_or((false,0.0,0.0,false));
+                let (playing,pos,duration,seekable)=state.unwrap_or((false,0.0,0.0,false));
                 let current_path=if quick{this.active_effect.as_ref()}else{this.active_music.as_ref()};
                 let current_index=current_path.and_then(|path|this.tags.iter().position(|tag|tag.path.as_ref()==Some(path)&&tag.background!=quick));
                 let hint=current_index.map(|i|format!("Phát / Tạm dừng: {}",this.tags[i].name)).unwrap_or_else(||"Phát / chọn tệp nhạc".into());
@@ -177,9 +177,10 @@ impl Soundboard {
                 }
                 ui.add_sized([78.0,26.0],egui::Label::new(egui::RichText::new(crate::transport_time(pos as f64,duration as f64)).size(11.0).color(crate::muted())));
                 ui.spacing_mut().slider_width=(ui.available_width()-72.0).clamp(34.0,170.0);
-                let response=ui.add_enabled(seekable,egui::Slider::new(&mut pos,0.0..=duration.max(1.0)).show_value(false));
-                if response.drag_stopped()||(response.changed()&&!response.dragged()){
-                    if let Some(engine)=audio.as_ref(){let result=if quick{engine.seek(true,pos)}else{engine.seek_music(pos)};if let Err(e)=result{*status=format!("Không thể tua nhạc: {e}");}}
+                let slider_id=("audio-progress",quick,current_index);
+                if let Some(target)=crate::seek_slider(ui,slider_id,pos as f64,duration as f64,seekable){
+                    if let Some(engine)=audio.as_ref(){let result=if quick{engine.seek(true,target as f32)}else{engine.seek_music(target as f32)};if let Err(e)=result{*status=format!("Lỗi âm thanh: không thể tua: {e}");}else{*status=format!("Đã tua tới {}",crate::transport_time(target,duration as f64));}}
+                    ui.ctx().request_repaint();
                 }
                 if ui.add_enabled(audio.as_ref().is_some_and(|engine|engine.has_effect()),egui::Button::new("FX").min_size(egui::vec2(24.0,26.0))).on_hover_text("Dừng hiệu ứng").clicked(){if let Some(engine)=audio.as_mut(){engine.stop(true);}*status="Đã dừng hiệu ứng".into();ui.ctx().request_repaint();}
                 ui.menu_button("…",|ui|{
